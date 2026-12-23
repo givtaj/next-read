@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="654" viewBox="0 0 800 654">
+  <defs>
+    <!-- Staggered maple strips with directional grain. -->
+    <pattern id="maple" width="488" height="168" patternUnits="userSpaceOnUse">
+      <rect width="488" height="168" fill="#eab976"/>
+      <g fill="#fff5ce">
+        <path opacity=".20" d="M0 0h130v21H0zm280 42h208v21H280zM0 84h218v21H0zM110 126h185v21H110z"/>
+        <path opacity=".11" d="M213 21h197v21H213zM35 42h245v21H35zM0 63h166v21H0zM298 105h190v21H298zM238 147h206v21H238z"/>
+      </g>
+      <g fill="#ab6133">
+        <path opacity=".14" d="M130 0h230v21H130zM0 21h213v21H0zm166 42h223v21H166zM78 105h220v21H78zM0 147h238v21H0z"/>
+        <path opacity=".1" d="M0 42h35v21H0zm218 42h270v21H218zm77 42h193v21H295z"/>
+      </g>
+      <path d="M0 0h488M0 21h488M0 42h488M0 63h488M0 84h488M0 105h488M0 126h488M0 147h488M0 168h488
+               M130 0v21m230-21v21M213 21v21m197-21v21M35 42v21m245-21v21M166 63v21m223-21v21M218 84v21M78 105v21m220-21v21M110 126v21m185-21v21M238 147v21m206-21v21"
+            fill="none" stroke="#754325" stroke-opacity=".22"/>
+    </pattern>
+    <filter id="grain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".018 .47" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <linearGradient id="light" x2="1" y2=".6">
+      <stop stop-color="#fff5ca" stop-opacity=".24"/>
+      <stop offset=".45" stop-color="#fff" stop-opacity=".09"/>
+      <stop offset="1" stop-color="#9a5720" stop-opacity=".1"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="800" height="654" fill="url(#maple)"/>
+  <rect width="800" height="654" fill="url(#light)"/>
+  <rect width="800" height="654" filter="url(#grain)" opacity=".27" style="mix-blend-mode:multiply"/>
+  <path d="M0 0h800v654H0zM22 22v610h756V22z" fill="#3c281c" opacity=".24"/>
+  <rect x="280" y="22" width="240" height="289" fill="#cf5d2f" opacity=".46"/>
+  <g stroke="#483425" stroke-width="3.5" opacity=".84" fill="none">
+    <rect x="22" y="22" width="756" height="610"/>
+    <path d="M78 22v220a350 350 0 0 0 644 0V22"/>
+    <path d="M280 22v289h240V22M310 311a90 90 0 0 0 180 0"/>
+    <path d="M310 311a90 90 0 0 1 180 0" stroke-dasharray="14 12"/>
+    <path d="M340 81v24a60 60 0 0 0 120 0V81M310 632a90 90 0 0 1 180 0"/>
+    <path d="M266 126h14m-12 60h12m-12 45h12m-12 45h12M520 126h14m-14 60h12m-12 45h12m-12 45h12M22 448h24m708 0h24"/>
+  </g>
+  <!-- Backboard, net and rim. -->
+  <g stroke-linecap="round">
+    <path d="M353 86h94" stroke="#442611" stroke-width="11" opacity=".21"/>
+    <path d="M355 80h90" stroke="#22201b" stroke-width="9"/>
+    <path d="M355 78h90" stroke="#fffbeb" stroke-width="4"/>
+    <path d="M400 82v12" stroke="#a83c17" stroke-width="10"/>
+    <circle cx="400" cy="106" r="13" fill="#fff7df" fill-opacity=".72" stroke="#301e14" stroke-width="6"/>
+    <circle cx="400" cy="105" r="13" fill="none" stroke="#fa531f" stroke-width="4"/>
+  </g>
+  <g opacity=".36" fill="#56341e">
+    <path d="M352 578h22l22 24-22 24h-22l22-24zm30 0h22l22 24-22 24h-22l22-24z" transform="translate(11 -8)"/>
+  </g>
+</svg>

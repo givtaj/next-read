@@ -1,0 +1,11 @@
+{
+  "name": "next-read",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A matchup-aware 3-on-3 possession solver for one fictional drive.",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" }
+}

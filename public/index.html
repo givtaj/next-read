@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111214">
+  <title>Next Read · 3-on-3 possession solver</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap topbar">
+      <div class="brand"><img src="/mark.svg" width="32" height="32" alt="">Next Read</div>
+      <span class="product">3-on-3 possession solver</span>
+      <button id="help" class="quiet" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 4.1 1.9Q12 12.5 12 14M12 17v-.1"/></svg>
+        How it works
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <div class="intro">
+      <h1>Drive or kick?</h1>
+      <button id="reset" class="quiet">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 6M4 4v6h6"/></svg>
+        Reset
+      </button>
+      <p>You’re #7. Vale steps up to stop your drive, leaving Lin open in the corner.</p>
+    </div>
+
+    <div class="workspace">
+      <section class="board" aria-label="Frozen possession">
+        <div class="scoreboard">
+          <div class="eyebrow possession"><span class="pause" aria-label="Paused"></span>Possession 01</div>
+          <div class="score">
+            <span class="offense">Offense</span><strong id="our-score"></strong>
+            <span class="divider">–</span>
+            <strong id="their-score"></strong><span class="defense">Defense</span>
+          </div>
+          <div class="clock"><span class="eyebrow">Shot clock</span><strong id="clock"></strong></div>
+        </div>
+        <svg class="court" viewBox="0 0 800 654" role="img" aria-labelledby="court-title court-desc">
+          <title id="court-title">Half court with two routes from #7</title>
+          <desc id="court-desc">Three on three. #7 has the ball in the paint with #32 helping at the rim. #11 is open in the left corner. #22 spaces to the right while #4 trails and #15 guards the wing.</desc>
+          <defs>
+            <marker id="arrow" markerWidth="5" markerHeight="5" refX="4.3" refY="2.5" orient="auto" viewBox="0 0 5 5">
+              <path d="M0 0L5 2.5L0 5L1.3 2.5Z" fill="#19222c"/>
+            </marker>
+          </defs>
+          <image href="/court.svg" width="800" height="654"/>
+          <g class="routes">
+            <path id="finish-line" d="M437 228Q455 165 416 124"/>
+            <path id="kick-line" d="M382 249Q248 221 106 144" stroke-dasharray="14 14"/>
+          </g>
+          <g id="players"></g>
+          <image class="ball" href="/mark.svg" x="431" y="229" width="38" height="38"/>
+        </svg>
+      </section>
+
+      <section class="controls" aria-label="Solve the possession">
+        <fieldset>
+          <legend>Rim protection</legend>
+          <span class="defender"><b>32</b> Jules Vale</span>
+          <div class="switch">
+            <label><input type="radio" name="trait" value="strong" checked><span>Strong</span></label>
+            <label><input type="radio" name="trait" value="weak"><span>Weak</span></label>
+            <label><input type="radio" name="trait" value="uncertain"><span>Uncertain</span></label>
+          </div>
+        </fieldset>
+
+        <div class="reads">
+          <div class="row"><h2>Choose your read</h2><span class="eyebrow">Expected pts</span></div>
+          <button class="action" data-action="finish" aria-pressed="false">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 10V4h24v6M4 14h24M7 14l3 13h12l3-13M10 15l11 12m1-12L11 27M8 21h16"/></svg>
+            <span class="option">Finish at the rim<small id="finish-detail"></small></span>
+            <strong id="finish-value"></strong><span class="sr-only">expected points</span>
+          </button>
+          <button class="action" data-action="kick" aria-pressed="false">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="24" cy="24" r="4"/><path d="M19 19l-2-2m-4-4L5 5m0 12V5h12"/></svg>
+            <span class="option">Kick out<small id="kick-detail"></small></span>
+            <strong id="kick-value"></strong><span class="sr-only">expected points</span>
+          </button>
+        </div>
+
+        <div class="analysis">
+          <div class="row">
+            <div class="eyebrow solver-label">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-6m6 6V9m6 11V4"/></svg>
+              Solver read
+            </div>
+            <button id="math" aria-haspopup="dialog">See the math
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+            </button>
+          </div>
+          <div role="status" aria-atomic="true">
+            <h2 id="verdict"></h2>
+            <p id="reason"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+    <p class="note">Fictional players · Demo probabilities only · Two- and three-point scoring</p>
+    <noscript>Enable JavaScript to compare these reads.</noscript>
+  </main>
+
+  <dialog id="explanation" aria-labelledby="dialog-title">
+    <form method="dialog">
+      <button class="close" aria-label="Close explanation" autofocus>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>
+      </button>
+    </form>
+    <h2 id="dialog-title">How it works</h2>
+    <p>Pick a read, then change only Vale’s rim protection. Your choice stays selected. The other five players, spacing, score and clock stay fixed.</p>
+    <h3>Expected points</h3>
+    <p>Multiply the chance of scoring by the points earned. A failed pass or missed shot ends the play with zero.</p>
+    <dl>
+      <dt>Finish at the rim</dt>
+      <dd id="finish-equation"></dd>
+      <dt>Kick out to Lin</dt>
+      <dd id="kick-equation"></dd>
+    </dl>
+    <p id="break-even"></p>
+    <p>These hand-picked probabilities illustrate one possession. They are not real player estimates. No fouls, rebounds or follow-up plays are modeled. The solver compares decisions before any shot goes up.</p>
+  </dialog>
+</body>
+</html>
