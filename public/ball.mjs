@@ -257,14 +257,17 @@ function gather(g,p,from,to,age,span) {
   const t=ease(u);
   place(g.ball,{x,y,z:start.z},to,t);
   g.ball.z+=vz*forward;
-  if (p.action==='pass' || p.action==='shoot' || p.action==='layup') {
+  if (p.action==='pass' || p.action==='shoot' || p.action==='layup' || p.action==='dunk') {
     // When the shooter pivots during a low pickup, bring the ball
     // around the lead knee. A straight line can cross the player's hips.
     const s=Math.sin(p.angle),c=Math.cos(p.angle);
     const dx=g.ball.x-p.x,dy=g.ball.y-p.y;
     const across=dx*c-dy*s,depth=dx*s+dy*c;
     const hip=.494+.1*ease((1.13-g.ball.z)/.49);
-    const room=hip*ease((.56-Math.abs(across))/.34);
+    // Keep a high pickup ahead of the shoulder as the trunk drops
+    // into the two-step plant, especially just after switching hands.
+    const tuck=p.action==='dunk' ? .138*ease((g.ball.z-.706)/.316) : 0;
+    const room=hip*ease((.56+tuck-Math.abs(across))/.34);
     const turn=ease(t/.214)*ease((1-t)/.152);
     const carry=Math.max(0,room-depth)*turn;
     // On a hard pivot the knee swings under the bounce before the

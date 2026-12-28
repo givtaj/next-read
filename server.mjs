@@ -15,6 +15,7 @@ export const assets = new Map([
   ['/renderer.mjs', 'text/javascript'],
   ['/game.mjs', 'text/javascript'],
   ['/ball.mjs', 'text/javascript'],
+  ['/dunk.mjs', 'text/javascript'],
   ['/contact.mjs', 'text/javascript'],
   ['/defense.mjs', 'text/javascript'],
   ['/offense.mjs', 'text/javascript'],

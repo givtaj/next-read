@@ -6,14 +6,14 @@ const mix = (a,b,t) => a+(b-a)*t;
 const getPlayer = (g,id=g.owner) => g.players.find(p=>p.id===id);
 
 // Raise the lens gradually when a player cuts across the camera lane.
-function traffic(g,handler,ex,ey,lead=0) {
-  const dx = ex-handler.x, dy = ey-handler.y;
+function traffic(g,handler,ex,ey,lead=0,origin=handler) {
+  const dx = ex-origin.x, dy = ey-origin.y;
   const length = hypot(dx,dy);
   let obstacle = 0;
   for (const p of g.players) {
     if (p===handler) continue;
-    const x = p.x-handler.x+lead*((p.vx ?? 0)-(handler.vx ?? 0));
-    const y = p.y-handler.y+lead*((p.vy ?? 0)-(handler.vy ?? 0));
+    const x = p.x-origin.x+lead*((p.vx ?? 0)-(origin.vx ?? 0));
+    const y = p.y-origin.y+lead*((p.vy ?? 0)-(origin.vy ?? 0));
     const along = (x*dx+y*dy)/length;
     const offset = abs(x*dy-y*dx)/length;
     const between = clamp((along-.2)/.73)*clamp((length-along)/1.4);
@@ -31,7 +31,7 @@ export function follow(g,pivot,dt,aspect,high) {
     x = mix(x,receiver.x,t);
     y = mix(y,receiver.y,t);
   }
-  const inFlight = g.practice ? g.phase==='shot' && !g.result : g.phase==='shot' || g.timing!=='';
+  const inFlight = !g.dunk && (g.practice ? g.phase==='shot' && !g.result : g.phase==='shot' || g.timing!=='');
   // A narrow viewport needs to keep up with a fast cross-court pass.
   const pan = g.practice && g.phase==='pass' ? 7*clamp(1.16-aspect) : 0;
   const track = 1-exp(-dt*(13+pan));
@@ -95,9 +95,48 @@ export function follow(g,pivot,dt,aspect,high) {
   const top = basket-atan((.488-phone*.259)*span/aspect);
   const pitch = mix(low,top,.405+.35*lift)-(.019+.023*lift)*paint;
   const tilt = g.practice ? min(pitch-.052*phone,footing+atan((.688-phone*.17)*span/aspect)) : pitch;
-  const lens = cameraView({eye:[ex,ey,ez],aim:[ex+dx,ey+dy,ez+tan(tilt)],size:span},aspect);
-  if (g.practice && g.ball) fitBall(lens,g,pivot,dt,aspect,handler,partner);
+  let lens = cameraView({eye:[ex,ey,ez],aim:[ex+dx,ey+dy,ez+tan(tilt)],size:span},aspect);
+  if (g.dunk) lens=trackDunk(lens,g,handler,pivot,aspect);
+  else delete pivot.side;
+  if ((g.practice || g.dunk) && g.ball) fitBall(lens,g,pivot,dt,aspect,handler,partner);
   return lens;
+}
+
+// During a committed finish, ease down toward the open shoulder.
+// Pick one side on the plant and keep it through landing, even if a
+// defender runs between the lens and hoop. Never move the high camera.
+function trackDunk(lens,g,p,pivot,aspect) {
+  const smooth=t=>{ t=clamp(t); return t*t*(3-2*t); };
+  const time=g.time-g.start;
+  const {release,angle,cy,cx}=p.form;
+  const after=time-release;
+  const t=smooth(time/(release-.041))*(1-smooth((after-.118)/.666));
+  if (!t) return lens;
+  if (pivot.side===undefined) {
+    const target=clamp(1.113*p.finishHand-angle*.84,-1.345,1.345);
+    const strike={x:cx,y:cy};
+    let cost=Infinity;
+    for (const a of [1.124,.785,1.32,-1.111,-.802,-1.348,.424,-.412]) {
+      const ex=cx+3.46*sin(a),ey=cy-3.46*cos(a);
+      const block=traffic(g,p,ex,ey,.17,strike);
+      // Avoid looking directly down the extended arm. Leave space
+      // between the player's face and the net on either approach.
+      const reach=-cx*cos(a)+(-1.66-cy)*sin(a);
+      const overlap=clamp((.55-abs(reach))/.41);
+      const loss=.84*abs(a-target)+1.85*block+.177*abs(a-.28)+2.36*overlap;
+      if (loss<cost) {cost=loss; pivot.side=a;}
+    }
+  }
+  const a=pivot.side;
+  const ex=pivot.x+3.46*sin(a),ey=pivot.y-3.46*cos(a);
+  const x=mix(lens.eye[0],ex,t),y=mix(lens.eye[1],ey,t);
+  const z=mix(lens.eye[2],2.171+.61*pivot.crowd,t);
+  const [dx,dy,dz]=lens.forward;
+  const aim=[mix(lens.eye[0]+3.68*dx,pivot.x*.73,t),
+    mix(lens.eye[1]+3.68*dy,mix(pivot.y,-1.66,.287),t),
+    mix(lens.eye[2]+3.68*dz,1.635+.467*p.jump,t)];
+  const size=mix(lens.span[0],max(.452,.457*aspect),t);
+  return cameraView({eye:[x,y,z],aim,size},aspect);
 }
 
 function fitBall(lens,g,pivot,dt,aspect,handler,partner) {
@@ -123,7 +162,7 @@ function fitBall(lens,g,pivot,dt,aspect,handler,partner) {
   const catchUp=g.phase==='pass' && g.flight ?
     1-clamp((g.flight.duration-g.flight.elapsed)/0.186)**1.135 : 0;
   const feet=g.phase==='pass' && g.flight ? extent(getPlayer(g,g.receiver),0,.756)*catchUp :
-    extent(handler,0,.756);
+    extent(handler,handler.action==='dunk' ? handler.jump : 0,.756);
   const hoop=extent({x:0,y:-1.66},3.05,.789);
   const phone=clamp((1.12-aspect)/.63);
   const duo=partner ? min(span*(1.809+.324*phone),
@@ -177,7 +216,7 @@ export function photoAngle(game,p) {
 }
 
 export function photoView(p,aspect,angle,tilt,zoom,players=[]) {
-  const tall=p.action==='contest' || p.action==='layup' || p.action==='shoot';
+  const tall=p.action==='contest' || p.action==='layup' || p.action==='shoot' || p.action==='dunk';
   const height=(tall ? 2.45 : 1.93)+p.jump;
   const range=3.16-.62*zoom;
   const z=height*.5+.52*zoom+.37*p.jump-(tall ? 0 : .045);

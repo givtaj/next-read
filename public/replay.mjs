@@ -16,7 +16,7 @@ export function recordPossession() {
       players: g.players.map(p => ({ ...p })),
       passTo: g.phase==='pass' ? g.receiver : null,
       travel: g.flight ? g.flight.elapsed/g.flight.duration : 0,
-      shot: !!g.timing,
+      shot: !!g.timing, dunk: g.dunk, rimAt: g.rimAt,
     });
   }
   function at(progress) {
@@ -43,6 +43,16 @@ export function courtside(g, progress, aspect) {
   const ease = t*t*(3-2*t);
   const x = handler.x+(receiver ? (receiver.x-handler.x)*ease : 0);
   const y = handler.y+(receiver ? (receiver.y-handler.y)*ease : 0);
+  if (g.dunk) {
+    // Stay beside the takeoff through the landing. The ball passes
+    // through the net too quickly for a second cut on the shot.
+    const side=handler.finishHand;
+    const rise=Math.min(1,handler.progress/.54);
+    const lift=rise*rise*(3-2*rise);
+    const eye=[x+side*3.93,y-1.29,1.42+lift*.656];
+    const aim=[x*.716,y*.73-1.66*.27,1.51+handler.jump*.637];
+    return {eye,aim,size:Math.max(.437,aspect*.485)};
+  }
   const gathering = handler.action==='shoot' || handler.action==='layup';
   const lift = g.shot ? 1 : gathering ? Math.min(1,handler.progress/.6) : 0;
   const z = .96+handler.jump*.77+.62*lift+(g.shot ? .65*Math.max(0,g.ball.z-2.65) : 0);

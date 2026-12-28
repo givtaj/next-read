@@ -2,7 +2,8 @@
 // The time limit on a return is a test assertion only. Practice has no timer.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createGame, step, warmup, pass, targets, crossover, shoot, incoming, callPlay } from '../public/game.mjs';
+import { createGame, step, warmup, pass, targets, crossover, shoot, incoming, callPlay, dunk } from '../public/game.mjs';
+import { canDunk, finishes } from '../public/dunk.mjs';
 import { chartLimit } from '../public/practice.mjs';
 import { animate } from '../public/animation.mjs';
 
@@ -12,7 +13,8 @@ const seed = Number(process.argv[3] ?? 62024);
 assert.ok(Number.isSafeInteger(count) && count>0, 'Expected a positive shot count');
 assert.ok(Number.isInteger(seed) && seed>=0 && seed<=0xffffffff, 'Expected a 32-bit unsigned seed');
 const team=process.argv[4]==='team';
-assert.ok(!process.argv[4] || team,'Use "team" for screen and cut calls');
+const dunks=process.argv[4]==='dunks';
+assert.ok(!process.argv[4] || team || dunks,'Use "team" for plays or "dunks" for finishes');
 let state = seed;
 function random() {
   state = (Math.imul(state,1664525)+1013904223)>>>0;
@@ -29,7 +31,8 @@ const g=createGame('strong',{practice:true});
 const {ball,players,practice}=g;
 const stats={queued:0,selfRebounds:0,longestReturn:0};
 const lineup=[...players];
-if (team) Object.assign(stats,{picks:0,slips:0,cuts:0,set:0});
+if (dunks) for (const style of finishes) stats[style]=0;
+if (team || dunks) Object.assign(stats,{picks:0,slips:0,cuts:0,set:0});
 let frames=0,streak=0,best=0,threes=0,madeThrees=0;
 function check() {
   assert.equal(g.ball,ball);
@@ -106,11 +109,26 @@ function throwTo(id) {
 function prepare() {
   if (g.phase==='gather') return;
   step(g,move(),random()*.71);
-  if (team && random()<.8) runPlay();
+  if (team && random()<.8 || dunks && random()<.24) runPlay();
   else if (random()<.39) throwTo(targets(g)[random()<.5 ? 0 : 1]);
   if (g.phase==='gather') return;
   if (random()<.72) crossover(g);
   const p=players.find(q=>q.id===g.owner);
+  if (dunks && random()<.83) {
+    const range=.12+random()*2.33;
+    const targetX=(random()-.5)*Math.min(range,.66);
+    const sprint=random()<.89;
+    for (let i=0;i<296 && (!canDunk(g) || g.range>range);i++) {
+      step(g,{x:targetX-p.x,y:-1.84-p.y,sprint},1/120,check);
+    }
+    if (canDunk(g)) {
+      if (random()<.26) crossover(g);
+      const style=finishes[random()<.5 ? 0 : 1];
+      assert.ok(dunk(g,style));
+      stats[style]++;
+      return;
+    }
+  }
   if (random()<.23) {
     for (let i=0;i<243 && g.range>1.3;i++) step(g,{x:-p.x,y:-1.84-p.y,sprint:true});
   } else step(g,move(),random()*.72);
@@ -120,11 +138,13 @@ function prepare() {
 function attempt(n) {
   prepare();
   assert.equal(g.phase,'gather');
-  const choice=random();
-  const delay=g.range<1.65 && choice<.67 ? .067 :
-    choice<.43 ? .496 : choice<.73 ? .19+random()*.135 : .642+random()*.242;
-  step(g,{},delay);
-  if (g.phase==='gather') assert.ok(shoot(g,false));
+  if (!g.dunk) {
+    const choice=random();
+    const delay=g.range<1.65 && choice<.67 ? .067 :
+      choice<.43 ? .496 : choice<.73 ? .19+random()*.135 : .642+random()*.242;
+    step(g,{},delay);
+    if (g.phase==='gather') assert.ok(shoot(g,false));
+  }
   const start=g.time, shooter=g.owner, makes=practice.made;
   const queue=n<count && random()<.256;
   let input=move(),self=false,timing;
@@ -145,7 +165,7 @@ function attempt(n) {
   assert.equal(g.board,null);
   assert.equal(g.result,'');
   assert.equal(practice.shots,n);
-  const hit=timing==='Green' || timing==='Layup';
+  const hit=timing==='Green' || timing==='Layup' || finishes.includes(timing);
   assert.equal(practice.made,makes+Number(hit));
   const {chart}=g;
   assert.equal(chart.recent.length,Math.min(n,chartLimit));

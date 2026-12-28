@@ -7,13 +7,20 @@ const pad = n => String(n).padStart(2,'0');
 
 // Portraits pose a copy. Photos orbit a frozen game. Neither mode edits
 // the court, advances time or changes who controls the ball.
-export function setupRoster({viewer, onExit}) {
+export function setupRoster({viewer, onExit, choosePlayer}) {
   const stage = byId('roster');
   const closeButton = byId('back-to-game');
   const save = byId('save-photo');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   let players, index, model, spin, tilt, zoom, drag, frame, last;
-  let photo=null;
+  let photo=null, canStart=false;
+  const atRim=byId('roster-dunk');
+  atRim.onclick=()=>{
+    if (!canStart || atRim.hidden) return;
+    const id=players[index].id;
+    exit();
+    choosePlayer(id);
+  };
 
   function draw(now) {
     if (stage.hidden) return;
@@ -59,6 +66,7 @@ export function setupRoster({viewer, onExit}) {
         action:'portrait',progress:0,hand:1}],
     };
     const offense = p.team==='offense';
+    atRim.hidden=!canStart || !offense;
     const [first,lastName] = p.name.split(' ');
     stage.classList.toggle('defense',!offense);
     byId('team-name').textContent = offense ? 'Tide' : 'Flare';
@@ -85,7 +93,8 @@ export function setupRoster({viewer, onExit}) {
     photo=null;
     onExit();
   }
-  function open(game,freeze=false) {
+  function open(game,freeze=false,pick=false) {
+    canStart=pick && !freeze;
     photo = freeze ? game : null;
     players = game.players;
     index = players.findIndex(p=>p.id===game.owner);

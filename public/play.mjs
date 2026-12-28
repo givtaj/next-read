@@ -1,4 +1,5 @@
-import { createGame, step, shoot, pass, crossover, targets, warmup, incoming, callPlay } from './game.mjs';
+import { canDunk } from './dunk.mjs';
+import { createGame, step, shoot, dunk, pass, crossover, targets, warmup, incoming, callPlay } from './game.mjs';
 import { possession } from './possession.mjs';
 import { drawMap } from './map.mjs';
 import { createAudio } from './audio.mjs';
@@ -18,6 +19,10 @@ const shotLabel = shot.querySelector('strong');
 const shotHelp = shot.querySelector('small');
 const cross = byId('cross');
 const calls = byId('team-calls');
+const dunkStart = byId('quick-dunks');
+const lineup = byId('dunk-lineup');
+const windmill = byId('windmill');
+const tomahawk = byId('tomahawk');
 const screenCall = byId('screen');
 const cutCall = byId('cut');
 const stick = byId('stick');
@@ -45,8 +50,16 @@ function updateCalls(game,active) {
   const teammate=String(play?.id ?? '');
   if (arena.dataset.play!==role) arena.dataset.play=role;
   if (arena.dataset.mate!==teammate) arena.dataset.mate=teammate;
-  calls.hidden=!game.practice || !active;
+  const finish=canDunk(game);
+  calls.hidden=!active || !game.practice && !finish;
   if (calls.hidden) return;
+  if (calls.classList.contains('dunks')!==finish) {
+    calls.classList.toggle('dunks',finish);
+    calls.setAttribute('aria-label',finish ? 'Choose a dunk' : 'Call a teammate');
+    screenCall.hidden=cutCall.hidden=finish;
+    windmill.hidden=tomahawk.hidden=!finish;
+  }
+  if (finish) return;
   const label=play ? 'Clear' : 'Screen';
   const cut=pick ? play.set ? 'Roll' : 'Slip' : 'Cut';
   screenCall.disabled=!play && game.range<3.9;
@@ -72,10 +85,12 @@ function labelSpace(x,y,w,top,bottom,avoid) {
   const left=clamp(x,53,w-53), high=clamp(y-21,top,bottom);
   const xs=[left],ys=[high];
   for (const [cx,cy,dx,dy] of avoid) {
-    if (cx-dx>=53) xs.push(cx-dx);
-    if (cx+dx<=w-53) xs.push(cx+dx);
-    if (cy-dy>=top) ys.push(cy-dy);
-    if (cy+dy<=bottom) ys.push(cy+dy);
+    // A defender or a teammate can be outside the camera frustum.
+    // Only try edges that leave room for the entire pass target.
+    if (cx-dx>=53 && cx-dx<=w-53) xs.push(cx-dx);
+    if (cx+dx>=53 && cx+dx<=w-53) xs.push(cx+dx);
+    if (cy-dy>=top && cy-dy<=bottom) ys.push(cy-dy);
+    if (cy+dy>=top && cy+dy<=bottom) ys.push(cy+dy);
   }
   let best=Infinity,spot;
   for (const u of xs) for (const v of ys) {
@@ -95,7 +110,9 @@ function labelSpace(x,y,w,top,bottom,avoid) {
 function updateHud(game, locate, w, h, ready) {
   const p = getPlayer(game);
   const active = game.phase === 'live';
-  const gathering = game.phase === 'gather';
+  const gathering = game.phase === 'gather' && !game.dunk;
+  const finish=game.dunk ?? '';
+  if (arena.dataset.dunk!==finish) arena.dataset.dunk=finish;
   const hand=p.hand>0 ? 'right' : 'left';
   if (arena.dataset.owner!==String(game.owner)) arena.dataset.owner=game.owner;
   if (arena.dataset.phase!==game.phase) arena.dataset.phase=game.phase;
@@ -129,7 +146,7 @@ function updateHud(game, locate, w, h, ready) {
   guide.hidden = !active || (game.practice && !ready);
   if (active) {
     const surname = p.name.split(' ').at(-1);
-    if (!guide.hidden) showText(byId('tip'),ready ? (game.practice ? 'No clock · Move to start' : 'Move to start') :
+    if (!guide.hidden) showText(byId('tip'),ready ? (game.finisher ? 'Choose a player and dunk' : game.practice ? 'No clock · Move to start' : 'Move to start') :
       '#'+p.id+' '+surname+'  ·  '+(game.cross ? 'Crossover' : game.range<=1.65 ? 'Tap for a layup' :
        game.coverage>.65 ? 'Tight defense' : game.coverage>.28 ? 'Contested' : 'Open'));
     const [px,py] = locate(p,1.97);
@@ -149,7 +166,7 @@ function updateHud(game, locate, w, h, ready) {
         if (width) avoid.push([left+width/2,top+height/2,width/2+49,height/2+24,1e8]);
       }
     }
-    if (game.practice) {
+    if (game.practice || canDunk(game)) {
       const touch=w<=720 || h<=500;
       avoid.push([w,h,touch ? 219 : 261,h<=500 ? 173 : 214,1e8]);
     }
@@ -206,7 +223,7 @@ function updateHud(game, locate, w, h, ready) {
   timing.hidden = !game.timing || !!game.practice;
   if (game.timing && !game.practice) {
     showText(timing,game.timing === 'Green' ? 'Perfect release' : game.timing);
-    timing.classList.toggle('on-time',['Green','Layup'].includes(game.timing));
+    timing.classList.toggle('on-time',!!game.dunk || ['Green','Layup'].includes(game.timing));
   }
 }
 
@@ -254,7 +271,7 @@ export function setupPlay(viewer) {
     playback.hidden = s!=='replay';
     if (s==='paused') byId('view-buttons').prepend(playerButton);
     else if (s==='ready' || s==='over') byId('ready-tools').prepend(playerButton);
-    for (const el of [byId('run-score'), byId('pass-options'), arena.querySelector('.game-tools'), shot, cross, stick, calls]) {
+    for (const el of [byId('run-score'), byId('pass-options'), arena.querySelector('.game-tools'), shot, cross, stick, calls, lineup]) {
       el.inert = s==='over' || s==='paused';
     }
   };
@@ -408,12 +425,25 @@ export function setupPlay(viewer) {
     render(0);
     frame = requestAnimationFrame(loop);
   }
-  function reset(inspect = false, saved = null) {
+  function reset(inspect = false, saved = null, finisher = game?.finisher ?? null) {
     clearInput();
     audio.stop();
     // Unlimited sessions never retain a growing replay history.
     tape = practice ? null : recordPossession();
-    game = saved?.game ?? createGame(matchup(),{practice});
+    game = saved?.game ?? createGame(matchup(),{practice,finisher});
+    const close=game.finisher!==null;
+    dunkStart.hidden=!practice;
+    showText(dunkStart.querySelector('span'),close ? 'Arc' : 'Dunks');
+    dunkStart.title=close ? 'Start at the three-point line' : 'Choose a finisher and start at the rim';
+    lineup.hidden=!close;
+    for (const button of lineup.children) {
+      button.setAttribute('aria-pressed',String(Number(button.dataset.player)===game.finisher));
+    }
+    const url=route();
+    const before=url.href;
+    if (close) url.searchParams.set('finisher',game.finisher);
+    else url.searchParams.delete('finisher');
+    if (url.href!==before) navigate(url);
     arena.dataset.mode = practice ? '3x3' : 'play';
     arena.setAttribute('aria-label',practice ? '3×3 practice' : 'Play possession');
     score.hidden = practice;
@@ -427,7 +457,7 @@ export function setupPlay(viewer) {
       high = saved.high;
       cameraLabel();
       courtOnly(saved.clean);
-      if (game.phase==='gather') shoot(game,false);
+      if (game.phase==='gather' && !game.dunk) shoot(game,false);
       audio.unlock();
       return run('playing');
     }
@@ -450,7 +480,7 @@ export function setupPlay(viewer) {
   function pause() {
     if (state()==='paused') {
       audio.unlock();
-      if (game.phase==='gather') shoot(game,false);
+      if (game.phase==='gather' && !game.dunk) shoot(game,false);
       run(beforePause);
     } else if (active()) {
       // A pause can arrive between two paints. Freeze the court and HUD
@@ -468,7 +498,13 @@ export function setupPlay(viewer) {
     else url.searchParams.delete('view');
     navigate(url);
   }
-  const roster = setupRoster({viewer,onExit() {
+  function choosePlayer(id) {
+    if (!practice || !active() || state()!=='ready') return;
+    reset(false,null,id);
+  }
+  dunkStart.onclick=()=>choosePlayer(game.finisher ? null : game.owner);
+  for (const button of lineup.children) button.onclick=()=>choosePlayer(Number(button.dataset.player));
+  const roster = setupRoster({viewer,choosePlayer,onExit() {
     if (!arena.open) return;
     if (state()==='roster') rosterUrl(false);
     if (rosterReturn==='ready') return run('ready');
@@ -490,7 +526,7 @@ export function setupPlay(viewer) {
     setState(photo ? 'photo' : 'roster');
     menu.hidden=true;
     if (!photo) rosterUrl(true);
-    roster.open(game,photo);
+    roster.open(game,photo,practice && rosterReturn==='ready');
   }
   byId('open-roster').onclick=()=>showRoster();
   byId('photo-mode').onclick=()=>showRoster(true);
@@ -510,10 +546,15 @@ export function setupPlay(viewer) {
     begin();
     crossover(game);
   }
+  function finish(style) {
+    if (!active() || !canDunk(game)) return;
+    begin();
+    dunk(game,style);
+  }
   function wind(source) {
     if (!active() || held!==null) return;
     begin();
-    if (shoot(game,true) || game.phase==='gather') held = source;
+    if (shoot(game,true) || game.phase==='gather' && !game.dunk) held = source;
   }
   function release(source) {
     if (!active() || held!==source) return;
@@ -530,7 +571,7 @@ export function setupPlay(viewer) {
     }
   }
 
-  function startRun(free, inspect = false) {
+  function startRun(free, inspect = false, finisher = null) {
     keepPractice();
     practice = free;
     document.title = practice ? 'Next Read · 3×3 practice' : 'Next Read · 6.4s challenge';
@@ -539,7 +580,7 @@ export function setupPlay(viewer) {
     const url = new URL(returnUrl);
     url.searchParams.set('mode',practice ? '3x3' : 'play');
     navigate(url);
-    reset(inspect, practice ? sessions.take(matchup()) : null);
+    reset(inspect, practice ? sessions.take(matchup()) : null,finisher);
   }
   async function enter(free) {
     if (arena.open) return;
@@ -552,12 +593,14 @@ export function setupPlay(viewer) {
     if (arena.open) return;
     returnUrl = route();
     const inspect = returnUrl.searchParams.get('view')==='players';
+    const id=Number(returnUrl.searchParams.get('finisher'));
+    returnUrl.searchParams.delete('finisher');
     if (inspect) returnUrl.searchParams.delete('view');
     if (initialMode(returnUrl)!=='practice') returnUrl.searchParams.set('mode','compare');
     opener = byId(free ? 'open-run' : 'launch');
     arena.showModal();
     viewer.enter();
-    startRun(free,inspect);
+    startRun(free,inspect,free && [7,11,22].includes(id) ? id : null);
     byId('opening').hidden = true;
   }
   function restoreBoard() {
@@ -625,6 +668,17 @@ export function setupPlay(viewer) {
     };
     button.onclick = e => { if (!e.detail) dish(i); };
   });
+  // Use pointerdown so the takeoff is read while the lane is open,
+  // even when a thumb is still holding the stick toward the basket.
+  for (const button of [windmill,tomahawk]) {
+    const style=button.lastElementChild.textContent;
+    button.onpointerdown=e=>{
+      if (e.button!==0) return;
+      e.preventDefault();
+      finish(style);
+    };
+    button.onclick=e=>{ if (!e.detail) finish(style); };
+  }
   cross.onclick = crossOver;
   screenCall.onclick = () => call('screen');
   cutCall.onclick = () => call('cut');
@@ -657,6 +711,11 @@ export function setupPlay(viewer) {
     }
     if (movement.includes(e.code) || e.code==='Space') e.preventDefault();
     if (e.repeat) return;
+    if (e.code==='KeyJ') finish('Windmill');
+    if (e.code==='KeyK') finish('Tomahawk');
+    if (game.finisher && /^Digit[123]$/.test(e.code)) {
+      choosePlayer(Number(lineup.children[Number(e.code.at(-1))-1].dataset.player));
+    }
     if (e.code==='KeyC') byId('game-camera').click();
     if (e.code==='KeyX') crossOver();
     if (e.code==='KeyZ') call('screen');

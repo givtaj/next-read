@@ -8,7 +8,7 @@ const ease = t => { t=clamp(t); return t*t*(3-2*t); };
 export const scaleOf = {7:1,11:1.01,22:1.045,4:.994,15:1.045,32:1.09};
 const sideOf = p => p.id===4 || p.id===22 ? 1 : -1;
 const guard = p => p.team==='defense';
-const shooting = p => p.action==='shoot' || p.action==='layup' || p.action==='contest';
+const shooting = p => p.action==='shoot' || p.action==='layup' || p.action==='dunk' || p.action==='contest';
 const handling = p => p.action==='dribble' || p.action==='cross';
 
 // Plan a step in the direction the hips are going. Backpedalling uses shorter
@@ -21,7 +21,8 @@ function placement(p,m,side,horizon=0) {
   const run = ease(speed/3.3);
   const lateral = ease((abs(vx)-.43*abs(vy))/2.2);
   const lead = side===sideOf(p);
-  const loaded = shooting(p) && (p.action!=='contest' || p.progress<.43 || m.air || p.jump>0);
+  // Return both shoes toward the stance they will carry out of the landing.
+  const loaded = shooting(p) && !(p.action==='dunk' && p.progress>.776) && (p.action!=='contest' || p.progress<.43 || m.air || p.jump>0);
   const low = handling(p);
   const defensive = guard(p);
   const guardWidth = p.id===4 ? .322 : .367;
@@ -47,8 +48,19 @@ function placement(p,m,side,horizon=0) {
       // Set the opposite shoe ahead of the hips to turn speed into lift.
       const stride=p.form.attack*(side===p.form.first ? -.107 : .147);
       const dx=side*(width+.029*speed)*scale, dy=(plant+stride)*scale;
-      return {x:bx+dx*cos(face)+dy*sin(face),y:by-dx*sin(face)+dy*cos(face),
-        yaw:face+open*side};
+      let x=bx+dx*cos(face)+dy*sin(face),y=by-dx*sin(face)+dy*cos(face);
+      if (p.action==='dunk' && side===p.form.first) {
+        // The first step catches the hips part way into a longer gather.
+        // Planting this foot at the final mark reaches past the ankle.
+        const along=clamp(.346/hypot(bx-p.form.x,by-p.form.y));
+        // A baseline approach may turn almost sideways. Keep this
+        // foot out of the landing lane reserved for the opposite shoe.
+        const lateral=side*((p.form.x-bx)*cos(face)-(p.form.y-by)*sin(face));
+        const widen=side*max(0,-lateral*along-abs(dx));
+        x+=along*(p.form.x-bx)+widen*cos(face);
+        y+=along*(p.form.y-by)-widen*sin(face);
+      }
+      return {x,y,yaw:face+open*side};
     }
   }
   const time = loaded ? min(.052,horizon) : horizon;
@@ -305,8 +317,9 @@ function gatherSteps(p,m,g,dt) {
     const key=side<0 ? 'left' : 'right';
     const foot=m[key];
     const leading=side===first;
-    const land=leading ? .077+.032*speed : lift-.039;
-    const delay=leading ? 0 : .055*(1-speed);
+    const dunk=p.action==='dunk';
+    const land=leading ? (dunk ? .491*lift : .077+.032*speed) : lift-.039;
+    const delay=leading ? 0 : dunk ? .298*lift*(1-.63*speed) : .055*(1-speed);
     if (foot.driving) continue;
     if (foot.shot!==g.start && elapsed>=delay) {
       const goal=placement(p,m,side);
@@ -329,7 +342,7 @@ function gatherSteps(p,m,g,dt) {
     if (next.contact) {
       const roll=ease((elapsed-lift+.051)/.051);
       next.pitch=roll*.263;
-      if (p.action==='layup' && side===p.finishHand && elapsed>lift-.083) {
+      if ((p.action==='layup' || p.action==='dunk' && p.form.long) && side===p.finishHand && elapsed>lift-.083) {
         next.contact=false;
         next.driving=true;
       }
@@ -553,7 +566,7 @@ export function footwork(p,dt,g) {
     // Let feet come back under the landing hips during descent. These targets
     // are used on both sides of touchdown so there is no one-frame foot reset.
     m.air = prev.air+dt;
-    if (p.action==='contest') {
+    if (p.action==='contest' || p.action==='dunk') {
       // Keep the last shuffle visible through a short jump. Both shoes
       // come back under the landing hips continuously, even when the
       // player barely left the ground and never reached full extension.

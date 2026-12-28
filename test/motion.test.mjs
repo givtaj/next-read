@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createGame, step, crossover, shoot, pass } from '../public/game.mjs';
+import { createGame, step, crossover, shoot, pass, warmup, dunk } from '../public/game.mjs';
 import { finishingTake } from '../art/finishing.mjs';
 import { defenseTake } from '../art/defense.mjs';
 import { teamworkTake } from '../art/teamwork.mjs';
 import { animate } from '../public/animation.mjs';
-import { cameraView, project } from '../public/camera.mjs';
+import { cameraView, project, follow } from '../public/camera.mjs';
 import { scaleOf } from '../public/motion.mjs';
 
 const rig = JSON.parse(readFileSync(new URL('../public/rig.json', import.meta.url)));
@@ -37,6 +37,79 @@ function touches(g,side) {
   assert.ok(gap>=.003 && gap<.028, 'finger clearance '+gap);
   assert.ok(distance(at('hand'+side),ball)>.136);
 }
+
+test('keep the ball in the palm through both dunk paths and step into the landing',()=>{
+  const keys=['shoeL','shoeR','calfL','calfR','forearmL','forearmR','handL','handR','head'];
+  for (const id of [7,11,22]) for (const style of ['Windmill','Tomahawk']) {
+    for (const side of ['L','R']) {
+      const g=createGame('strong',{practice:true,finisher:id});
+      const p=g.players.find(q=>q.id===id);
+      warmup(g,.289);
+      if (side==='L') {
+        crossover(g);
+        step(g,{},.452);
+      }
+      let previous=world(animate(rig,g),id);
+      assert.ok(dunk(g,style));
+      let wide=0,behind=0,reach=0,samples=0;
+      for (let i=0;i<240 && p.action==='dunk';i++) {
+        step(g);
+        const at=world(animate(rig,g),id);
+        for (const key of keys) {
+          assert.ok(distance(at(key),previous(key))<.14,`#${id} ${style} ${key} snapped at ${i}`);
+        }
+        previous=at;
+        if (g.phase==='gather' && g.time-g.start>=p.form.set) {
+          touches(g,side);
+          const x=g.ball.x-p.x,y=g.ball.y-p.y;
+          const c=Math.cos(p.angle),s=Math.sin(p.angle);
+          wide=Math.max(wide,Math.abs(c*x-s*y));
+          behind=Math.min(behind,s*x+c*y);
+          samples++;
+        }
+        if (g.phase==='shot' && g.flight.elapsed===0) {
+          touches(g,side);
+          reach=at('calf'+side)[2]-at('shoe'+side)[2];
+        }
+      }
+      assert.equal(p.action,'idle');
+      assert.ok(samples>55 && reach>0);
+      if (style==='Windmill') assert.ok(wide>.9 && reach<.24);
+      else assert.ok(behind<-.34 && reach>.39);
+    }
+  }
+});
+
+test('an open shoulder camera clears pursuing defenders on a left-hand takeoff',()=>{
+  for (const id of [7,11,22]) for (const style of ['Windmill','Tomahawk']) {
+    const g=createGame('strong',{practice:true,finisher:id});
+    const p=g.players.find(q=>q.id===id);
+    warmup(g,.3);
+    crossover(g);
+    step(g,{},.51);
+    const pivot={x:p.x,y:p.y,shot:0};
+    assert.ok(dunk(g,style));
+    let seen=false;
+    for (let i=0;i<240 && p.action==='dunk';i++) {
+      step(g);
+      const lens=follow(g,pivot,1/120,1.77,false);
+      const palette=animate(rig,g);
+      for (const guard of g.players.filter(q=>q.team==='defense')) {
+        const at=world(palette,guard.id);
+        for (const key of ['head','handL','handR','forearmL','forearmR']) {
+          assert.ok(distance(at(key),lens.eye)>.41,'lens too close to #'+guard.id+' '+key);
+        }
+      }
+      if (g.phase==='shot' && g.flight.elapsed===0) {
+        const [rim]=project(lens,{x:0,y:-1.66},3.05,1,1);
+        const [head]=project(lens,p,p.jump+1.79,1,1);
+        assert.ok(head-rim>.055,'face behind net');
+        seen=true;
+      }
+    }
+    assert.ok(seen);
+  }
+});
 
 test('dribble, two-handed catch, gather and high release meet the actual ball', () => {
   for (const id of [7,11,22]) {

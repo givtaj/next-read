@@ -8,6 +8,8 @@ import { footworkTake } from './footwork.mjs';
 import { finishingTake } from './finishing.mjs';
 import { defenseTake } from './defense.mjs';
 import { teamworkTake } from './teamwork.mjs';
+import { dunkTake } from './dunks.mjs';
+import { rimResponse } from '../public/dunk.mjs';
 
 const rig = JSON.parse(readFileSync(new URL('../public/rig.json',import.meta.url)));
 const fps = 30;
@@ -19,7 +21,8 @@ function capture(g,frame,view) {
     anchors[p.id] = [p.x,p.y,p.jump,p.motion.heading,...expression(p,g.time).slice(0,2)];
   }
   const palette = frame===0 ? openingPose(rig) : animate(rig,g);
-  frames.push({anchors,view,matrices:Array.from(palette,n=>Math.round(n*1e6)/1e6)});
+  const basket=[...rimResponse(g),g.ball.x,g.ball.y,g.ball.z];
+  frames.push({anchors,view,basket,matrices:Array.from(palette,n=>Math.round(n*1e6)/1e6)});
 }
 
 const timed = createGame();
@@ -57,7 +60,7 @@ if (!practice.practice.made || practice.phase!=='live') throw Error('Incomplete 
 // Each close-up sequence follows a continuous run at half speed. Keep
 // cuts on exact sampled frames so the camera stays aligned with the ball.
 markers.moves=[];
-for (const take of [footworkTake,finishingTake,defenseTake,teamworkTake]) {
+for (const take of [footworkTake,finishingTake,defenseTake,teamworkTake,dunkTake]) {
   let tick=0;
   for (const {game,view,mark} of take()) {
     if (tick++%2) continue;

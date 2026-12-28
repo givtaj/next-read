@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { animate, expression } from '../public/animation.mjs';
-import { createGame, step, warmup, crossover, pass, shoot, callPlay } from '../public/game.mjs';
+import { createGame, step, warmup, crossover, pass, shoot, callPlay, dunk } from '../public/game.mjs';
+import { dunkTake } from '../art/dunks.mjs';
+import { rimResponse } from '../public/dunk.mjs';
 import { radius } from '../public/ball.mjs';
 import { stance } from '../public/motion.mjs';
 import { finishingTake } from '../art/finishing.mjs';
@@ -142,6 +144,7 @@ assert.equal(surfaces.size,6);
 function measure(p,g,palette) {
   const {base,vertices}=surfaces.get(p.id);
   const face=expression(p,g.time);
+  const [flex,swing]=rimResponse(g);
   let nearest=Infinity,at=-1;
   for (const index of vertices) {
     const i=36*index,j=9*index;
@@ -167,9 +170,16 @@ function measure(p,g,palette) {
       at=base+attributes[i+20];
     }
     if (z<2.635) continue;
+    // Flex pivots at the mounting plate. Compare in the hoop's frame
+    // and follow the moving bottom of the net after the strike.
+    const height=z+flex*Math.min(1,Math.max(0,(-1.42-y)*2.1));
     const radial=Math.hypot(x,y+1.66);
-    assert.ok(Math.hypot(radial-.233,z-3.05)>.018,'hand inside rim');
-    if (z<3.04) assert.ok(radial>.14+.09*Math.max(0,(z-2.807)/.237),'hand inside net');
+    assert.ok(Math.hypot(radial-.233,height-3.05)>.018,'hand inside rim');
+    if (height<3.04) {
+      const loose=Math.min(1,Math.max(0,(3.018-height)*2.52));
+      const net=Math.hypot(x,y+1.66-swing*loose*loose);
+      assert.ok(net>.14+.09*Math.max(0,(height-2.807)/.237),'hand inside net');
+    }
     if (z>2.842 && Math.abs(x)<.96) assert.ok(y< -1.302 || y> -1.109,'hand inside board');
   }
   return {gap:Math.sqrt(nearest)-radius,bone:at};
@@ -192,9 +202,14 @@ function inspect(g) {
     deepest=Math.min(deepest,gap);
     // A millimetre allows a little compression of the fingertips.
     assert.ok(gap>=-.001,`frame ${frame}, #${p.id} ${p.action}, ball gap ${gap}`);
+    if (p.action==='dunk' && g.phase==='gather' && g.time-g.start>=p.form.set) {
+      assert.ok(gap<.009,`lost grip during ${g.dunk}, frame ${frame}`);
+      const radial=Math.hypot(g.ball.x,g.ball.y+1.66);
+      assert.ok(Math.hypot(radial-.233,g.ball.z-3.05)>.018+radius,'ball inside rim');
+    }
     if (release && p.id===g.owner) {
       const key=Object.keys(rig.players[p.id]).find(k=>rig.players[p.id][k]===bone);
-      assert.equal(p.action,g.layup ? 'layup' : 'shoot');
+      assert.equal(p.action,g.dunk ? 'dunk' : g.layup ? 'layup' : 'shoot');
       assert.ok(gap<.009,`release out of reach, frame ${frame}`);
       assert.match(key,/^(hand|thumb|index|middle|ring|pinky)/);
       assert.ok(key.endsWith(p.finishHand>0 ? 'R' : 'L'));
@@ -497,6 +512,48 @@ for (const role of ['slip','pop','backdoor']) {
   step(g,{x:-.55,y:1,sprint:true},.74,cross);
   assert.ok(tight>14);
   assert.equal(g.play.role,'roll');
+}
+
+const firstDunk=releases.length;
+for (const {game} of dunkTake()) inspect(game);
+assert.deepEqual(releases.slice(firstDunk).map(([id,side])=>[id,side]),[[22,1],[11,-1],[7,1]]);
+
+function throughLanding(g,style) {
+  const count=releases.length;
+  assert.ok(dunk(g,style));
+  for (let i=0;i<450 && g.phase!=='live';i++) step(g,{},1/120,inspect);
+  assert.equal(g.phase,'live');
+  assert.equal(g.practice.made,1);
+  assert.equal(releases.length,count+1);
+}
+
+// Check the twelve combinations available at the practice start.
+for (const id of [7,11,22]) for (const style of ['Windmill','Tomahawk']) {
+  for (const left of [false,true]) {
+    const g=createGame('strong',{practice:true,finisher:id});
+    warmup(g,.289);
+    if (left) {
+      assert.ok(crossover(g));
+      step(g,{},.452,inspect);
+    }
+    throughLanding(g,style);
+    assert.equal(releases.at(-1)[1],left ? -1 : 1);
+  }
+}
+
+// Lin catches on the wing and plants across the baseline at speed.
+// The first shoe must leave the opposite heel room to land on the turn.
+{
+  const g=createGame('weak',{practice:true});
+  warmup(g,.3806616840418428);
+  assert.ok(pass(g,11));
+  for (let i=0;i<180 && g.phase==='pass';i++) step(g,{},1/120,inspect);
+  const lin=g.players[1];
+  for (let i=0;i<240 && g.range>=2.02;i++) {
+    step(g,{x:-lin.x,y:-1.84-lin.y,sprint:true},1/120,inspect);
+  }
+  assert.ok(Math.hypot(lin.vx,lin.vy)>6 && g.range>1.96);
+  throughLanding(g,'Windmill');
 }
 
 console.log('PASS', {frames:frame,playerPairs,deepest,releases});

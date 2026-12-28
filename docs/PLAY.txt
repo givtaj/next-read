@@ -5,6 +5,12 @@ Extract the ZIP and open “Next Read.html” in a current desktop browser.
 Everything is in the file. You can play offline. The 3D court uses WebGL 2.
 If 3D is unavailable you can still play on the overhead court.
 
+PLAY ONLINE
+
+https://givtaj.github.io/next-read/
+Start at the rim with Ellis, ready to dunk
+https://givtaj.github.io/next-read/?mode=3x3&finisher=22
+
 YOU HAVE THE BALL
 
 Move with WASD or the arrows. Hold Shift to sprint. Tap X to cross over.
@@ -13,6 +19,18 @@ On a touch screen, drag the stick and push all the way to sprint.
 Shoot by holding Space or Shoot. Let go as the line crosses the green
 zone. Near the rim, tap for a layup. Pass with Q or E or tap a name.
 You take over on the catch. Hold Shoot during the pass to shoot in stride.
+
+THROW IT DOWN
+
+Choose Dunks before moving. Pick Cole, Lin or Ellis with the buttons
+or keys 1, 2 and 3. Arc takes you back to the three-point line.
+J or Windmill plants both feet and circles the ball out wide.
+K or Tomahawk drives off one foot and pulls the ball behind the head.
+To finish left-handed, switch with X or Cross before taking off.
+
+Both moves work in either live mode, within 2.45 metres in front of
+the basket. Tap once when the buttons appear. A dunk earns two points
+when the ball drops through. In timed play release before the buzzer.
 
 TRY A PICK AND ROLL
 

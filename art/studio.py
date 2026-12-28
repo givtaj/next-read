@@ -192,6 +192,52 @@ def add_camera(name,eye,aim,lens):
     return cam
 
 
+def pose_basket(obj, frames):
+    """Match the breakaway hinge and the net's swing to the web court.
+    Sample stretch around each row of knots so it remains easy to edit.
+    """
+    def unit(v):
+        return min(1., max(0., v))
+
+    def pull(ball, row):
+        amount = 0.
+        for point in row:
+            t = unit(1.-(point-ball).length/.37)
+            amount += t*t*(3.-2.*t)
+        return amount/len(row)
+
+    obj.shape_key_add(name='Basis')
+    motion = Action(obj.data.shape_keys, obj['basket']+' response')
+    basket = [f['basket'] for f in frames]
+
+    def channel(name, values):
+        shape = obj.shape_key_add(name=name, from_mix=False)
+        shape.slider_min = -1.
+        motion.track(f'key_blocks["{name}"].value', [(v,) for v in values])
+        return shape
+
+    flex = channel('Flex', (v[0] for v in basket))
+    for p in flex.data:
+        p.co.z -= unit((-1.42-p.co.y)*2.1)
+    if obj['basket']=='Rim':
+        return
+    swing = channel('Swing', (v[1] for v in basket))
+    for p in swing.data:
+        p.co.y += unit((3.018-p.co.z)*2.52)**2
+    balls = [Vector(v[2:]) for v in basket]
+    knots = len(obj.data.splines[0].points)
+    for i in range(1,knots):
+        row = [spline.points[i].co.xyz for spline in obj.data.splines]
+        shape = channel('Stretch '+str(i),
+                        (pull(b,row) if abs(b.z-row[0].z)<.37 else 0. for b in balls))
+        for index in range(i,len(shape.data),knots):
+            co = shape.data[index].co
+            depth = 3.05-co.z
+            co.x += co.x*.79*depth
+            co.y += (co.y+1.66)*.79*depth
+            co.z -= .46*depth
+
+
 def pose_scene(rig):
     take = json.loads(subprocess.check_output(['node','art/take.mjs'],cwd=ROOT))
     frames = take['frames']
@@ -206,6 +252,9 @@ def pose_scene(rig):
             pose_player(rig,model,obj,frames)
         else:
             Action(obj,'Ball flight').samples([palette(f['matrices'],rig['ball']) for f in frames])
+    for obj in bpy.data.objects:
+        if obj.get('basket'):
+            pose_basket(obj,frames)
     # Use the same courtside move and cut to the rim as the interactive
     # replay. Switch to a wide lens for the untimed six-player sequence.
     side = add_camera('Courtside',(0,0,0),(0,1,1),30)

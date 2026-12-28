@@ -1,4 +1,5 @@
 import { expression, openingPose } from './animation.mjs';
+import { rimResponse } from './dunk.mjs';
 
 // Sunset Park uses Blender axes, metres, and a single palette of linear colours.
 // Three passes share the player's joint transforms: depth, reflected court and main.
@@ -11,6 +12,7 @@ layout(location=7) in vec4 morph;
 uniform mat4 joints[64];
 uniform vec4 face;
 uniform vec3 ball;
+uniform vec2 hoopMotion;
 const vec3 key = normalize(vec3(-.72,.44,.88));
 mat4 skin() {
   mat4 base = joints[int(bones.x)];
@@ -23,11 +25,19 @@ mat4 skin() {
 vec3 pose(mat4 joint) {
   vec3 bind = position+morph.xyz*((morph.w==1. ? face.x : face.y)/8000.);
   vec3 p = (joint*vec4(bind,1.)).xyz;
-  // Let the lower net stretch around the ball as it passes through.
-  if(bones.x==0. && abs(p.z-2.82)<.22 && length(p.xy-vec2(0,-1.66))<.24) {
-    float pull = (3.05-p.z)*smoothstep(.0,.37,.37-distance(ball,p));
-    p.z -= .46*pull;
-    p.xy += (p.xy-vec2(0,-1.66))*.79*pull;
+  // Use rest coordinates to select the assembly. The net can stretch
+  // well past its original bounds while the rim is still springing up.
+  vec2 offset = p.xy-vec2(0,-1.66);
+  if(bones.x==0. && abs(p.z-2.84)<.238 && dot(offset,offset)<.278*.278) {
+    float loose = clamp((3.018-p.z)*2.52,0.,1.);
+    float flex = hoopMotion.x*clamp((-1.42-p.y)*2.1,0.,1.);
+    if(abs(p.z-2.82)<.22 && dot(offset,offset)<.24*.24) {
+      float pull = (3.05-p.z)*smoothstep(.0,.37,.37-distance(ball,p));
+      p.z -= .46*pull;
+      p.xy += offset*.79*pull;
+    }
+    p.z -= flex;
+    p.y += hoopMotion.y*loose*loose;
   }
   return p;
 }
@@ -499,7 +509,7 @@ export function createRenderer(gl,data,positions,rig,heads,transfers) {
   const uniforms = new Map();
   for (const pass of [depthPass, skyPass, scene, post]) {
     const names = ['eye','forward','up','right','span','resolution','mirror','joints[0]',
-      'ball','positions[0]','soles[0]','handler','depthMap','image','focus','face','skinMap','jerseyMap','features'];
+      'ball','hoopMotion','positions[0]','soles[0]','handler','depthMap','image','focus','face','skinMap','jerseyMap','features'];
     uniforms.set(pass, Object.fromEntries(names.map(name => [name,gl.getUniformLocation(pass,name)])));
   }
   // A real position attribute on the full-screen triangle keeps desktop
@@ -573,8 +583,10 @@ export function createRenderer(gl,data,positions,rig,heads,transfers) {
     }
     const ball = game ? [game.ball.x,game.ball.y,game.ball.z] : [.9025,-4.5913,.933];
     const actors = game ? new Map(game.players.map(p=>[p.id,expression(p,game.time)])) : null;
+    const hoopMotion=rimResponse(game);
     function drawScene(pass) {
       const u = uniforms.get(pass);
+      gl.uniform2fv(u.hoopMotion,hoopMotion);
       for (const {first,count,player,base,joints: length} of rig.draws) {
         if (player && actors && !actors.has(player)) continue;
         if (player && u.features) gl.uniform4f(u.features,...rig.players[player].eyeOrigin,player);

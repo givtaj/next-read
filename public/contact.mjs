@@ -186,6 +186,13 @@ function room(g,h,q,d) {
     const brush=.129*facing*ease((abs(side)-.79)/.188);
     return scale*(width+max(sweep,elbow,stride,brush,.353*ease((lane+.414)/1.39)));
   }
+  if (h.action==='dunk') {
+    // The dunker's shooting arm sweeps past the defender before the
+    // elbow reaches shoulder level. Shade that hip through the plant.
+    const lane=side*h.finishHand;
+    const wheel=h.form.long ? 0 : ease((lane-.27)/.603)*ease((.524-h.progress)/.12);
+    return scale*(1.205+.137*ease((front+.44)/.91)+.237*wheel);
+  }
   // Once the ball is loose the shooter can chase it at full speed.
   // Allow for a reaching rebounder or a teammate crossing his path.
   if (g.phase==='return' || g.board?.held) return (g.board.id===q.id ? 1.396 : 1.19)*scale;
@@ -263,7 +270,7 @@ export function separate(g,dt) {
       // Let a defender brush a screener, but not carry him along
       // the baseline from behind. Finish the last step before
       // locking the pick. The ball handler can still dislodge it.
-      const share=h.route?.planted ? 0 : q.route?.planted ? 1 :
+      const share=h.action==='dunk' ? 0 : h.route?.planted ? 0 : q.route?.planted ? 1 :
         !holder && planting(h) ? 0 : !holder && planting(q) ? 1 :
         h.route?.role==='approach' && q.team==='defense' ? .277 :
         holder ? h.jump>0 ? .02 : g.phase==='live' ? .37-.336*rail : .115 : .5;

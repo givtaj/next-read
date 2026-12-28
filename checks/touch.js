@@ -79,9 +79,25 @@ async page => {
         await visible('#game-camera');
       }
     }
+    // Drive into range again. The stick stays down as a second
+    // finger catches the dunk button before the baseline.
+    await tap('#pause-game');
+    await tap('#replay');
+    await visible('#arena[data-state="ready"][data-owner="7"] #stick');
+    const start=await center('#stick',1);
+    const sprint={...start,y:start.y-52};
+    await touch('touchStart',[start]);
+    await touch('touchMove',[sprint]);
+    await visible('#tomahawk');
+    await touch('touchStart',[sprint,await center('#tomahawk',2)]);
+    await touch('touchEnd',[]);
+    await visible('#arena[data-dunk="Tomahawk"][data-phase="gather"]');
+    await phase('shot');
+    await phase('live');
+    if (await phone.locator('#made').innerText()!=='1 / 1') throw Error('Lost the touch dunk');
     await tap('#leave-game');
     await phone.waitForURL(/mode=practice/,{timeout:4000});
     if (errors.length) throw Error(errors.join(', '));
-    return 'Passed touch drive, running layup, pass, crossover, three shot returns and rotation';
+    return 'Passed touch drive, running layup, pass, crossover, three shot returns, rotation and a two-thumb dunk';
   } finally { await context.close(); }
 }

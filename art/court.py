@@ -50,6 +50,7 @@ def pipes(paths, radius, mat, smooth=0):
             point.co = (*co, 1)
     obj = bpy.data.objects.new(mat.name, curve)
     bpy.context.collection.objects.link(obj)
+    return obj
 
 
 def arc(x, y, radius, a=0, b=2*pi, steps=96):
@@ -197,7 +198,7 @@ def basket(steel, edge, linen):
     for x in (-.29, .29):
         box((x, -1.225, 3.3), (.048, .015, .45), trim)
     box((0, -1.325, 3.027), (.16, .24, .066), orange)
-    pipes([[(x, y, 3.05) for x, y in arc(0, -1.66, .233, steps=48)]], .018, orange, 2)
+    pipes([[(x, y, 3.05) for x, y in arc(0, -1.66, .233, steps=48)]], .018, orange, 2)['basket'] = 'Rim'
     net = []
     for i in range(12):
         for turn in (-1, 1):
@@ -206,7 +207,7 @@ def basket(steel, edge, linen):
                 a = 2*pi*(i+turn*j*.5)/12
                 path.append((r*cos(a), -1.66+r*sin(a), 3.047-j*.071))
             net.append(path)
-    pipes(net, .006, linen)
+    pipes(net, .006, linen)['basket'] = 'Net'
 
 
 def perimeter(steel, edge, linen):

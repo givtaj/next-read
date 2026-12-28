@@ -72,6 +72,18 @@ export function createAudio() {
     sound(2480+side*140,1530,.081,.21*impact,.013,1.82);
   }
 
+  function slam() {
+    // Palm impact, the breakaway spring, then the short metallic
+    // decay. The net and landing sounds still come from the play.
+    sound(183,64,.246,.81);
+    sound(2580,487,.137,.8,0,.79);
+    sound(328,176,.108,.26,.017);
+    for (const [frequency,volume] of [[431,.224],[743,.162],[1143,.086]]) {
+      sound(frequency,frequency*.98,.347,volume,.011);
+    }
+    sound(721,248,.15,.46,.082,1.33);
+  }
+
   function update(g) {
     if (muted || !context || context.state !== 'running') return;
     const handler = g.players.find(p => p.id === g.owner);
@@ -118,6 +130,7 @@ export function createAudio() {
         if (g.clock === 0) {
           for (const frequency of [168, 172, 336, 504]) sound(frequency, frequency, .46, .11, 0, 0, .23);
         } else if (g.points) {
+          if (g.dunk) slam();
           sound(2100, 530, .31, .87, 0, .85);
           sound(3900, 1300, .27, .73, .055, 1.2);
           sound(890, 550, .12, .37, .1, 1);

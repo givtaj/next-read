@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#111214">
   <title>Next Read · Sunset Park</title>
   <meta name="application-name" content="Next Read">
-  <meta name="application-version" content="0.1.0">
+  <meta name="application-version" content="0.2.0">
   <meta name="description" content="Play free 3×3 basketball at Sunset Park. Cross over, call a screen, or beat the clock in a tied game with 6.4 seconds left.">
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
@@ -186,6 +186,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M2 21v-2a8 7 0 0 1 16 0v2M17 4a4 4 0 0 1 0 7m2 3q4 1 3 6"/></svg>
           Players <kbd>V</kbd>
         </button>
+        <button id="quick-dunks" hidden title="Choose a finisher and start at the rim">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="6" r="4"/><path d="M3 13h18m-16 0 3 8h8l3-8m-9 0 1 8m3-8-1 8M14 4q6 0 6 6m-3-2 3 2 2-3"/></svg>
+          <span>Dunks</span>
+        </button>
         <button id="quick-run">
           <svg class="timer-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 2v3M18 7l2-2M12 10v4l3 2"/></svg>
           <svg class="practice-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c-2-3-3-5-6-5a5 5 0 0 0 0 10c5 0 7-10 12-10a5 5 0 0 1 0 10c-3 0-4-2-6-5Z"/></svg>
@@ -230,6 +234,11 @@
       <canvas id="radar" width="360" height="288" aria-label="Live half-court map"></canvas>
       <div id="game-guide">
         <strong id="tip">Move to start</strong>
+        <div id="dunk-lineup" role="group" aria-label="Choose who starts with the ball" hidden>
+          <button data-player="7" aria-keyshortcuts="1"><b>7</b> Cole</button>
+          <button data-player="11" aria-keyshortcuts="2"><b>11</b> Lin</button>
+          <button data-player="22" aria-keyshortcuts="3"><b>22</b> Ellis</button>
+        </div>
         <div class="key-guide">
           <span><kbd>WASD</kbd> Move</span><span><kbd>Shift</kbd> Sprint</span>
           <span><kbd>Q</kbd><kbd>E</kbd> Pass</span><span><kbd>Space</kbd> Hold &amp; release on green</span>
@@ -247,6 +256,16 @@
           <kbd>B</kbd>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l9-4-3-7 11-5m-6 0h6l-3 6"/></svg>
           <span>Cut</span>
+        </button>
+        <button id="windmill" aria-keyshortcuts="J" aria-label="Windmill dunk" title="Two-foot windmill dunk (J)" hidden>
+          <kbd>J</kbd>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21a9 9 0 1 1 8.5-12M16 8l5 2 1-6"/><circle cx="17.5" cy="17" r="3.5"/></svg>
+          <span>Windmill</span>
+        </button>
+        <button id="tomahawk" aria-keyshortcuts="K" aria-label="Tomahawk dunk" title="One-foot tomahawk dunk (K)" hidden>
+          <kbd>K</kbd>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 20 9-16 6 10m-5-2 6 3 2-6"/><path d="M12 20h10"/></svg>
+          <span>Tomahawk</span>
         </button>
       </div>
       <button id="cross" aria-label="Crossover" title="Crossover (X)">
@@ -313,6 +332,7 @@
                 <div><dt>Move</dt><dd><span class="keys">WASD or arrows · Shift to sprint</span><span class="touch">Drag the stick. Push far to sprint.</span></dd></div>
                 <div><dt>Pass</dt><dd><span class="keys">Q or E to pass to the marked player.</span><span class="touch">Tap a teammate’s name.</span></dd></div>
                 <div><dt>Shoot</dt><dd>Hold <span class="keys">Space</span><span class="touch">Shoot</span> and release on green. Tap near the rim for a layup.</dd></div>
+                <div><dt>Dunk</dt><dd>Near the rim, <span class="keys">press J for Windmill or K for Tomahawk.</span><span class="touch">tap Windmill or Tomahawk.</span></dd></div>
                 <div><dt>Cross</dt><dd><span class="keys">X</span><span class="touch">Tap Cross</span> to switch hands.</dd></div>
                 <div><dt>Screen</dt><dd><span class="keys">Z</span><span class="touch">Tap Screen</span>, wait for <b>Set</b>, then drive past the pick.</dd></div>
                 <div><dt>Cut</dt><dd><span class="keys">B</span><span class="touch">Tap Cut</span> for a rim cut. During a pick, call a slip or roll.</dd></div>
@@ -336,6 +356,7 @@
           <div class="kit"><b id="team-name"></b> <span id="player-number"></span></div>
           <h2><span id="first-name"></span><strong id="last-name"></strong></h2>
           <div id="position"></div>
+          <button id="roster-dunk" hidden>Start at the rim</button>
         </div>
         <div class="roster-select">
           <button id="prev-player" aria-label="Previous player"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
@@ -375,6 +396,7 @@
     <p id="instructions"></p>
     <p><b>Play possession</b> starts a separate arcade game. Move with WASD, arrows or the touch stick. Pass with Q or E, then control the receiver. Hold Space or Shoot and release in the green zone. Tap near the basket for a layup.</p>
     <p><b>3×3 practice</b> has no shot clock. Tap Screen (Z) and wait for Set, then turn the corner. Tap Cut (B) for a backdoor cut, Slip before a pick sets or Roll after it sets. Clear (Z) waves off the play.</p>
+    <p>Choose <b>Dunks</b> before a run to start near the rim as Cole, Lin or Ellis. On a drive, choose <b>Windmill (J)</b> for a two-foot takeoff or <b>Tomahawk (K)</b> for a one-foot finish. Cross over to switch hands before the gather.</p>
     <p>Hold Shoot as the pass arrives to start the meter on the catch. Release quickly near the rim for a layup. Move to your next spot after a make or miss. H hides or restores the controls. Click or tap the court to bring them back.</p>
     <div data-reveal hidden>
       <h3>Expected points</h3>

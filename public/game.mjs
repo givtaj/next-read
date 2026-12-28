@@ -10,7 +10,8 @@ export { callPlay } from './offense.mjs';
 import { gravity, radius, hand, place, spin, dribble, pickup, collect,
   limitTravel, prepareCross, switchHands } from './ball.mjs';
 
-const hoop = { x: 0, y: -1.66, z: 3.05 };
+import { finishes, rim as hoop, canDunk, prepareDunk, jumpDunk, dunkBall, dunkFlight } from './dunk.mjs';
+
 const glass = -1.237-radius;
 // Ball-centre limits at the padded edges and top of the backboard.
 const pad = {front:-1.302-radius, back:-1.109+radius, side:.96+radius, top:4.067+radius};
@@ -27,22 +28,33 @@ const assignment = { 4: 7, 15: 22, 32: 11 };
 // outlets in free play. Timed attempts always use the solver's exact setup.
 const arc = {7:[-.65,-8.89],11:[-5.67,-3.3],22:[5.53,-3.92],
   4:[-.06,-7.03],15:[3.99,-3.33],32:[-3.98,-2.62]};
+// Optional close start for practice. The two other attackers retain
+// their normal wing spacing and their defenders follow the assignment.
+const block = {7:[-.78,-3.69],4:[.658,-3.324]};
 const paintPower = { strong: 1.25, weak: .55, uncertain: .9 };
 const player = (g, id = g.owner) => g.players.find(p => p.id === id);
 
-export function createGame(trait = 'strong', { practice = false } = {}) {
+export function createGame(trait = 'strong', { practice = false, finisher = null } = {}) {
   if (!Object.hasOwn(paintPower, trait)) throw new RangeError('Unknown rim protection');
   const { players, clock } = possession(trait);
+  if (finisher!==null && (!practice || ![7,11,22].includes(finisher))) {
+    throw new RangeError('Choose an offensive player for 3×3 dunk practice');
+  }
+  const owner=finisher ?? 7;
+  const guard=Number(Object.keys(assignment).find(id=>assignment[id]===owner));
   for (const p of players) {
-    const [x,y] = practice ? arc[p.id] : [(p.x-400)/50,(22-p.y)/50];
+    const slot=p.id===owner ? 7 : p.id===7 ? owner :
+      p.id===guard ? 4 : p.id===4 ? guard : p.id;
+    const start=finisher ? block[slot] ?? arc[slot] : arc[slot];
+    const [x,y] = practice ? start : [(p.x-400)/50,(22-p.y)/50];
     Object.assign(p, {
       x, y, vx: 0, vy: 0,
       stride: 0, jump: 0, action: 'idle', progress: 0, hand: 1, nextCross: 0,
     });
   }
   const game = {
-    chart: practice ? createChart() : null,
-    players, trait, time: 0, clock:practice ? null : clock, phase: 'live', owner: 7, passes: 0,
+    chart: practice ? createChart() : null, finisher, dunk:null,
+    players, trait, time: 0, clock:practice ? null : clock, phase: 'live', owner, passes: 0,
     practice: practice ? { shots:0, made:0 } : null,
     ball: { spin: 0 }, flight: null, meter: 0, timing: '', points: 0,
     result: '', detail: '', dribble: 0, bounces:0, pound:null, lastPass: -10, cross: null, crosses: 0,
@@ -122,6 +134,15 @@ function windup(g, phase, action) {
   g.start = g.time;
   p.action = action;
   p.progress = 0;
+}
+
+// Either finish is an explicit choice. A tap outside the paint cannot
+// commit a jumper, change the dribble hand or interrupt a pass.
+export function dunk(g, style) {
+  if (!finishes.includes(style) || !canDunk(g)) return false;
+  windup(g,'gather','dunk');
+  prepareDunk(g,player(g),style);
+  return true;
 }
 
 export function pass(g, targetId) {
@@ -392,6 +413,10 @@ function move(g, input, dt) {
     if (g.practice && p.team==='offense') p.runout=Math.max(0,p.y-baseline(p.x)-2.36*dt);
     const shade=source && shadeLane(p,source,target,g);
     const movingAfterShot = g.practice && g.board && (g.phase!=='shot' || g.flight.elapsed>.36);
+    if (p===handler && p.action==='dunk') {
+      jumpDunk(p,g.time-g.start,dt);
+      continue;
+    }
     if (g.board?.held) {
       steer(p,0,0,dt);
     } else if (p===handler && g.phase!=='live' && !movingAfterShot) {
@@ -536,7 +561,13 @@ function drive(g,p,input,dt) {
     const push = p.hand*(load+1.22*(1-ease((t-.107)/.125))
       -5.8*Math.sin(Math.PI*clamp((t-.208)/.792,0,1)));
     vx = .74*vx + push*Math.cos(angle);
-    vy = .74*vy - push*Math.sin(angle);
+    // A stationary change of hands below the hoop should keep the
+    // player facing the basket. Shorten the automatic step toward the
+    // baseline as the space runs out. Keep the stick's input intact.
+    const slide=-push*Math.sin(angle);
+    const room=slide>0 && g.practice ?
+      mix(ease((hoop.y-.085-p.y)/.97),1,ease((x*x+y*y)/.21)) : 1;
+    vy = .74*vy + slide*room;
     const limit = Math.max(1, Math.hypot(vx,vy)/6.65);
     vx /= limit;
     vy /= limit;
@@ -754,10 +785,24 @@ function contest(g) {
   for (const p of g.players) {
     if (p.team !== 'defense') continue;
     if (p.contestAt===undefined) {
-      const gap = distance(p,player(g));
+      const shooter=player(g);
+      const gap = distance(p,shooter);
       if (gap>1.94 || g.phase==='shot') continue;
+      if (g.dunk) {
+        // A beaten defender can be close on the gather and still be
+        // several strides from the finish. Keep chasing until a jump
+        // can put a hand near the rim, including the last braking step.
+        const {cx,cy}=shooter.form;
+        if (Math.hypot(cx-p.x-.078*p.vx,cy-p.y-.078*p.vy)>2.03) continue;
+      }
       p.contestAt = g.time;
-      p.challenge=challenge(p,player(g),hoop);
+      p.challenge=challenge(p,shooter,hoop);
+      if (g.dunk) {
+        // Read the plant. A late helper jumps straight away, while a
+        // defender who arrived early waits to meet the rising arm.
+        const lift=shooter.form.lift;
+        p.challenge.delay+=Math.max(0,lift-.138-(g.time-g.start));
+      }
       p.reach = clamp((2.4-gap)/1.2,.35,1);
     }
     // Closeouts begin on arrival, including for a helper arriving late.
@@ -930,6 +975,10 @@ function launch(g) {
   if (g.practice) g.flight.spot = { x: p.x, y: p.y, value: g.shotValue };
   if (!loading) setArc(g,p,g.flight);
   g.phase = 'shot';
+  assignRebound(g,p,made,miss,end);
+}
+
+function assignRebound(g,p,made,miss,end) {
   // Read the carom while the shot is in the air so the rebound can start
   // before contact. Keep control of the shooter for the next repetition.
   const spot = made ? hoop : miss.spot;
@@ -947,6 +996,18 @@ function launch(g) {
 
 function gather(g) {
   const p = player(g), elapsed = g.time-g.start;
+  if (p.action==='dunk') {
+    dunkBall(g,p);
+    contest(g);
+    if (elapsed>=p.form.release) {
+      g.timing=g.dunk;
+      g.flight=dunkFlight(g,p);
+      g.rimAt=g.time+g.flight.duration;
+      g.phase='shot';
+      assignRebound(g,p,true,null,hoop);
+    }
+    return;
+  }
   if (!g.released) g.meter = elapsed>=chargeSeconds-1e-9 ? 1 : elapsed/chargeSeconds;
   p.jump = jump(g,p);
   p.progress = .6*clamp(elapsed/releaseTime,0,1);
@@ -964,7 +1025,7 @@ function resolve(g, f) {
   }
   g.result = f.made ? (g.points === 3 ? 'Three-pointer' : 'Two points') : 'Off the rim';
   const space = g.coverage > .66 ? 'Tightly contested' : g.coverage > .28 ? 'Contested' : 'Open';
-  g.detail = g.layup ? 'You got to the rim for a layup.' :
+  g.detail = g.dunk ? g.dunk+' dunk · Two points' : g.layup ? 'You got to the rim for a layup.' :
     space+' · '+(f.made ? 'On time' : g.timing === 'Early' ? 'Released too early' : 'Released too late');
   f.vx = f.made ? .05 : f.miss.vx;
   f.vy = f.made ? -.07 : f.miss.vy;
@@ -992,16 +1053,18 @@ function moveShot(g, dt) {
     if (f.elapsed-f.duration>=1.1) g.phase='over';
     return;
   }
-  p.progress = clamp(.6+f.elapsed*.78,.6,1);
-  p.jump = jump(g,p);
-  if (p.progress>=1) p.action='idle';
+  if (!g.dunk) {
+    p.progress = clamp(.6+f.elapsed*.78,.6,1);
+    p.jump = jump(g,p);
+    if (p.progress>=1) p.action='idle';
+  }
   contest(g);
   // Backspin follows the launch line even on a reverse or bank.
   f.heading ??= f.bankAt ? Math.atan2((f.to.x-f.from.x)*f.bankAt,glass-f.from.y) : bearing(f.from,f.to);
-  spin(g.ball,f.heading,dt*(g.layup ? 6.6 : 12.45));
+  spin(g.ball,f.heading,dt*(g.dunk ? -4.67 : g.layup ? 6.6 : 12.45));
   if (f.elapsed < f.duration) {
     parabola(g.ball,f);
-    if (f.made && f.duration-f.elapsed<.093) reachForBall(g,f,dt);
+    if (!g.dunk && f.made && f.duration-f.elapsed<.093) reachForBall(g,f,dt);
     return;
   }
   if (before < f.duration) {
@@ -1024,7 +1087,10 @@ function moveShot(g, dt) {
     f.vx *= .8;
     f.vy *= .8;
   }
-  rebound(g,f,dt);
+  // A dunk travels back past the shooter's knees before the landing.
+  // Read the first bounce and meet it on the rise, rather than reaching
+  // through a loaded leg as the ball passes the floor.
+  if (!g.dunk || f.elapsed-f.duration>.56) rebound(g,f,dt);
   if (!g.practice && f.elapsed-f.duration>=1.1) g.phase='over';
 }
 
@@ -1264,7 +1330,7 @@ function feedShooter(g,dt) {
   if (f.elapsed>=f.duration) {
     delete feeder.feed;
     Object.assign(g,{lastCatch:g.time,flight:null,board:null,phase:'live',meter:0,
-      dribble:0,points:0,timing:'',result:'',detail:'',layup:false});
+      dribble:0,points:0,timing:'',result:'',detail:'',layup:false,dunk:null});
     shotWindow(g);
   }
 }

@@ -31,7 +31,10 @@ def check():
     for frame,label in take['markers']['moves']:
         marker = scene.timeline_markers[label]
         assert marker.frame==frame and marker.camera==side
-    peak = 0.
+    hoop = {obj['basket']:obj.data.shape_keys.key_blocks for obj in bpy.data.objects
+            if obj.get('basket')}
+    assert set(hoop)=={'Rim','Net'}
+    peak = flex = swing = stretch = 0.
     for index,data in enumerate(frames,1):
         scene.frame_set(index)
         if index>=take['markers']['moves'][0][0]:
@@ -42,6 +45,13 @@ def check():
             assert (axis-(aim-eye).normalized()).length<.0001
             assert abs(side.data.lens-side.data.sensor_width/(2*view['size']))<.0001
             assert abs(side.data.dof.focus_distance-(aim-eye).length)<.0001
+        bend,trail = data['basket'][:2]
+        for keys in hoop.values():
+            assert abs(keys['Flex'].value-bend)<.00001
+        assert abs(hoop['Net']['Swing'].value-trail)<.00001
+        flex = max(flex,bend)
+        swing = max(swing,trail)
+        stretch = max(stretch,hoop['Net']['Stretch 5'].value)
         mat = data['matrices']
         error = difference(bpy.data.objects['Basketball'].matrix_world,target(mat,rig['ball']))
         peak = max(peak,error)
@@ -56,7 +66,8 @@ def check():
                 deform = actor.matrix_world @ bone.matrix @ bone.bone.matrix_local.inverted()
                 peak = max(peak,difference(deform,target(mat,parts[bone.name])))
         assert peak<.0005, (index,peak)
-    print(f'Checked all {len(frames)} frames, 300 bones, 12 expressions, the ball and camera. '
+    assert flex>.015 and swing>.05 and stretch>.32, (flex,swing,stretch)
+    print(f'Checked all {len(frames)} frames, 300 bones, 12 expressions, the ball, hoop and camera. '
           f'Largest matrix deviation {peak:.7f}')
 
 
