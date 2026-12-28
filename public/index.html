@@ -6,14 +6,15 @@
   <meta name="theme-color" content="#111214">
   <title>Next Read · Sunset Park</title>
   <meta name="application-name" content="Next Read">
-  <meta name="application-version" content="0.3.0">
-  <meta name="description" content="Play one-on-one, a three-player Game of 21 or 3×3 basketball at Sunset Park. Cross over, call a screen, or beat the clock in a tied game with 6.4 seconds left.">
+  <meta name="application-version" content="0.4.0">
+  <meta name="description" content="Chain crossovers, box out and finish above the rim at Sunset Park. Play against the computer in 1×1 or Game of 21, or practice 3×3 without a clock.">
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./viewer.css">
   <link rel="stylesheet" href="./play.css">
   <link rel="stylesheet" href="./pickup.css">
   <link rel="stylesheet" href="./lineup.css">
+  <link rel="stylesheet" href="./moves.css">
   <script type="module" src="./app.mjs"></script>
   <script type="module" src="./viewer.mjs"></script>
 </head>
@@ -256,6 +257,7 @@
         <div id="pickup-keys" class="key-guide" hidden>
           <span><kbd>WASD</kbd> Move</span><span><kbd>Shift</kbd> Sprint</span>
           <span id="move-key"><kbd>X</kbd> Cross</span>
+          <span id="box-key" hidden><kbd>B</kbd> Hold to box out</span>
           <span id="shot-key"><kbd>Space</kbd> Release on green</span>
         </div>
         <div id="pickup-touch" class="touch-guide" hidden></div>
@@ -293,7 +295,33 @@
           <span>Tomahawk</span>
         </button>
       </div>
-      <button id="cross" aria-label="Crossover" title="Crossover (X)">
+      <div id="handles" role="group" aria-label="Dribble moves" hidden>
+        <button data-move="legs" title="Between-the-legs crossover (Y)" aria-keyshortcuts="Y">
+          <kbd>Y</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3 4 9 2 20M14 3l4 6 3 11M4 13l6 5 10-6m-5-1 5 1-1 5"/><circle cx="11" cy="10" r="2"/></svg>
+          <span>Legs</span>
+        </button>
+        <button data-move="hesi" title="Hesitation and burst (U)" aria-keyshortcuts="U">
+          <kbd>U</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19v-5m6 5v-5m6 5V4m-5 5 5-5 5 5"/></svg>
+          <span>Hesi</span>
+        </button>
+        <button data-move="inout" title="In-and-out dribble (I)" aria-keyshortcuts="I">
+          <kbd>I</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20 7 15c-3-2-2-5 1-6l11-4m-8-2 8 2-4 7"/></svg>
+          <span>In-out</span>
+        </button>
+        <button data-move="snatch" title="Snatch-back crossover (O)" aria-keyshortcuts="O">
+          <kbd>O</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 18V9a5.5 5.5 0 0 0-11 0v11m-5-5 5 5 5-5"/></svg>
+          <span>Snatch</span>
+        </button>
+        <button data-move="wrap" title="Behind-the-back crossover (L)" aria-keyshortcuts="L">
+          <kbd>L</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 11a8 8 0 1 1-11-7m6 6 5 2 2-6"/><circle cx="11" cy="12" r="2"/></svg>
+          <span>Wrap</span>
+        </button>
+      </div>
+      <button id="box-out" aria-keyshortcuts="B" aria-label="Hold to box out" title="Hold to box out · Release to chase (B)" hidden>
+        <kbd>B</kbd><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v5h18V9M7 21l2-7m8 7-2-7"/><circle cx="12" cy="6" r="3"/></svg>
+        <strong>Box out</strong><small>Hold</small>
+      </button>
+      <button id="cross" aria-label="Crossover" aria-keyshortcuts="X" title="Crossover (X) · Tap twice for a double">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 7H3m5-5L3 7l5 5M3 17h18m-5-5 5 5-5 5"/></svg>
         <kbd>X</kbd><span>Cross</span>
       </button>
@@ -312,6 +340,7 @@
             <div class="practice-views" id="view-buttons">
               <button id="next-duel" hidden aria-haspopup="dialog">Change matchup <kbd>M</kbd></button>
               <button id="court-only" hidden aria-pressed="false">Hide HUD <kbd>H</kbd></button>
+              <button id="open-moves" hidden>Move guide</button>
               <button id="photo-mode" hidden>Photo mode <kbd>F</kbd></button>
             </div>
             <div class="switch-game">
@@ -328,9 +357,10 @@
             </table>
             <div class="match-rules">
               <p id="match-rules"></p>
-              <p><b>Attack</b> · Hold <span class="keys">Space</span><span class="touch">Shoot</span> and release on green. Tap for a layup. <span class="keys">X to cross, J or K to dunk.</span><span class="touch">Tap Cross to switch hands. Dunk when open.</span></p>
+              <p><b>Attack</b> · Hold <span class="keys">Space</span><span class="touch">Shoot</span> and release on green. Tap for a layup. <span class="keys">J or K to dunk.</span><span class="touch">Dunk when open.</span></p>
+              <p><b>Handles</b> · Tap <span class="keys">X</span><span class="touch">Cross</span> twice for a double. <span class="keys">Y Legs · U Hesi · I In-out · O Snatch · L Wrap.</span><span class="touch">Legs switches under your thigh. Hesi changes pace. In-out fakes a cross. Snatch pulls back. Wrap goes behind your back.</span></p>
               <p><b>Defend</b> · Move to cut off the drive or hold <span class="keys">X</span><span class="touch">Guard</span> to track the ball. Hold <span class="keys">Space</span><span class="touch">Contest</span> nearby to get a hand up.</p>
-              <p><b>Rebound</b> · Chase the miss. Put back your own miss or clear a defensive rebound beyond the arc.</p>
+              <p><b>Rebound</b> · Hold <span class="keys">B</span><span class="touch">Box out</span> to seal, release to chase. Put back your own miss or clear a defensive rebound past the arc.</p>
             </div>
           </section>
           <section id="run-panel" aria-label="Practice details" hidden>
@@ -373,7 +403,9 @@
                 <div><dt>Pass</dt><dd><span class="keys">Q or E to pass to the marked player.</span><span class="touch">Tap a teammate’s name.</span></dd></div>
                 <div><dt>Shoot</dt><dd>Hold <span class="keys">Space</span><span class="touch">Shoot</span> and release on green. Tap near the rim for a layup.</dd></div>
                 <div><dt>Dunk</dt><dd>Near the rim, <span class="keys">press J for Windmill or K for Tomahawk.</span><span class="touch">tap Windmill or Tomahawk.</span></dd></div>
-                <div><dt>Cross</dt><dd><span class="keys">X</span><span class="touch">Tap Cross</span> to switch hands.</dd></div>
+                <div><dt>Cross</dt><dd>Tap <span class="keys">X</span><span class="touch">Cross</span> once to switch hands, twice for a double.</dd></div>
+                <div><dt>Handles</dt><dd><span class="keys">Y · </span>Legs to switch under your thigh. <span class="keys">U · </span>Hesi to change pace. <span class="keys">I · </span>In-out fakes a cross. <span class="keys">O · </span>Snatch pulls back. <span class="keys">L · </span>Wrap goes behind your back. Choose the next move as the ball bounces up.</dd></div>
+                <div><dt>Box out</dt><dd>Hold <span class="keys">B</span><span class="touch">Box out</span> on a miss to practice sealing the defender. The ball still comes back to you.</dd></div>
                 <div><dt>Screen</dt><dd><span class="keys">Z</span><span class="touch">Tap Screen</span>, wait for <b>Set</b>, then drive past the pick.</dd></div>
                 <div><dt>Cut</dt><dd><span class="keys">B</span><span class="touch">Tap Cut</span> for a rim cut. During a pick, call a slip or roll.</dd></div>
               </dl>
@@ -411,6 +443,42 @@
         <button id="back-to-game">Back to game <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></button>
       </section>
     </div>
+    <section id="move-guide" aria-label="Move guide" hidden>
+      <header>
+        <div class="moves-head"><img src="./mark.svg" width="32" height="32" alt="">Move guide <span id="move-number"></span></div>
+        <button id="leave-moves">Back to game</button>
+      </header>
+      <div class="move-desk">
+        <div class="move-copy">
+          <div class="move-line">
+            <kbd id="move-command"></kbd>
+            <label>
+              <b id="move-name"></b>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+              <select id="move-list" aria-label="Choose a move"></select>
+            </label>
+          </div>
+          <p id="move-note"></p>
+        </div>
+        <div class="move-transport">
+          <button id="move-prev" title="Previous move (←)" aria-label="Previous move">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14m14 0L9 12l10-7z"/></svg>
+          </button>
+          <button id="move-toggle" title="Pause (P)" aria-label="Pause guide">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14"/></svg>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 4 13 8-13 8z"/></svg>
+          </button>
+          <button id="move-next" title="Next move (→)" aria-label="Next move">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 5l10 7-10 7z"/></svg>
+          </button>
+          <button id="move-speed" title="Playback speed">0.5×</button>
+        </div>
+        <div class="move-time">
+          <div id="move-sections"></div>
+          <input type="range" id="move-scrub" min="0" value="0" step="1" aria-label="Move guide timeline">
+        </div>
+      </div>
+    </section>
     <dialog id="duel-picker" aria-labelledby="duel-title">
       <div class="duel-sheet">
         <button id="duel-close" aria-label="Cancel matchup changes">

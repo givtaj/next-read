@@ -103,9 +103,24 @@ export function attack(g,p,hoop) {
   const nx=(hoop.x-p.x)/g.range,ny=(hoop.y-p.y)/g.range;
   const front=nx*(guard.x-p.x)+ny*(guard.y-p.y);
   const across=ny*(guard.x-p.x)-nx*(guard.y-p.y);
-  if (!plan.cross && front>.45 && gap<2.34 && p.hand!==side && g.range>3.4) {
-    plan.cross=true;
-    return {cross:true,x:side*.5,y:.36};
+  if (!plan.cross && front>.45 && gap<2.34 && g.range>3.4 && g.time>=p.nextCross) {
+    // Read the feet on a second trip. A guard crowding the pull-up gets
+    // a retreat. Attack a leaning defender's outside hip with the same
+    // hand, or protect the switch behind the back against a high press.
+    const counter=attempt>0 && !slam && !needOne;
+    let move;
+    if (counter && gap<1.53 && pull && g.range<pull+1.42) move='snatch';
+    else if (p.hand!==side) {
+      if (counter && front<1.32) move='wrap';
+      else if (counter && !power && abs(across)<.42) move='legs';
+      else move='cross';
+    } else if (counter && across*side<-.23) move='inout';
+    else if (counter && gap>1.76 && !power) move='hesi';
+    else if (counter && gap<1.61 && (!pull || pull>5 && pull<6.5) && !power) move='double';
+    if (move) {
+      plan.cross=true;
+      return {cross:move,x:side*.5,y:.36};
+    }
   }
   // Get a shoulder beyond the defender, then bend back to the hoop.
   const evade=front>.14 && abs(across)<1.12 && gap<2.49 && g.range>2.55;

@@ -8,7 +8,7 @@ const ease=t=>{ t=clamp(t); return t*t*(3-2*t); };
 // Anticipate one shuffle. Protect the lane between the inside shoulder
 // and the next bounce while letting a trailing guard get alongside.
 export function liveSide(g,h) {
-  return h.hand*(g.cross ? 1-2*ease((h.progress+.074)/.54) : 1);
+  return h.hand*(g.cross && !g.cross.same ? 1-2*ease((h.progress+.074)/.54) : 1);
 }
 
 // Take one retreating step before chasing down a drive.
@@ -164,6 +164,7 @@ function room(g,h,q,d) {
   const c=cos(h.angle),s=sin(h.angle),x=q.x-h.x,y=q.y-h.y;
   const front=(x*s+y*c)/d, side=(x*c-y*s)/d;
   if (g.phase==='live') {
+    if (g.cross?.move==='wrap' && front<.12) return scale*(1.12+.293*ease((.12-front)/.67));
     const hand=liveSide(g,h)*side;
     const lane=front+.57*hand;
     const width=q.route?.planted ? 1.042 : q.team==='offense' ? 1.16 : .935;
@@ -249,6 +250,13 @@ export function boxOut(g,dt) {
 
 const planting=p=>p.route?.role==='screen' && hypot(p.vx,p.vy)<.283;
 
+// The wide base only protects the space behind planted hips.
+function sealAgainst(p,nx,ny) {
+  if (!p.seal) return 0;
+  const front=nx*sin(p.motion.heading)+ny*cos(p.motion.heading);
+  return p.seal*ease((front-.43)/.48);
+}
+
 // Resolve closing velocity along the contact normal only. The runner
 // keeps the tangential component of his drive. A stationary shooter or
 // airborne finisher has priority over a player chasing the rebound.
@@ -260,9 +268,18 @@ export function separate(g,dt) {
       const q=h===players[i] ? players[j] : players[i];
       const x=h.x-q.x,y=h.y-q.y,d=hypot(x,y);
       if (d>=1.61) continue;
-      const space=room(g,h,q,d||1);
-      if (d>=space) continue;
       const nx=d ? x/d : 1, ny=d ? y/d : 0;
+      const seal=sealAgainst(h,nx,ny)-sealAgainst(q,-nx,-ny);
+      // A settled box out is back-to-chest. Let the trailing player
+      // close the last step until his hands reach the braced shoulder.
+      // Keep the normal running clearance when someone turns the corner.
+      let space=room(g,h,q,d||1);
+      if (seal) {
+        const trail=seal>0 ? q : h;
+        const facing=(sin(trail.motion.heading)*nx+cos(trail.motion.heading)*ny)*Math.sign(seal);
+        space-=.237*abs(seal)*ease((facing-.55)/.4);
+      }
+      if (d>=space) continue;
       const holder=h.id===g.owner;
       // A runner turning the baseline corner needs a way back onto
       // the court. Let the defender yield on that side of the drive.
@@ -281,6 +298,7 @@ export function separate(g,dt) {
         const into=max(0,-h.vx*nx-h.vy*ny),back=max(0,q.vx*nx+q.vy*ny);
         share=(.06+into)/(.12+into+back);
       }
+      share+=(Number(seal<0)-share)*.96*abs(seal);
       const push=min(space-d,max(.813-d,dt*2.82));
       const closing=min(0,(h.vx-q.vx)*nx+(h.vy-q.vy)*ny);
       h.x+=nx*push*share;
@@ -359,7 +377,7 @@ function shorten(p,h,side,key) {
 // The receiving leg cannot stride into the bounce on a hard switch.
 // Shorten that step before landing and drive out of it on the next beat.
 function crossStep(p) {
-  const key=p.hand>0 ? 'left' : 'right';
+  const key=(p.move==='inout' || p.move==='hesi' ? -p.hand : p.hand)>0 ? 'left' : 'right';
   const foot=p.motion[key];
   if (foot.contact && foot.age>0) return;
   const s=sin(p.angle),c=cos(p.angle);
@@ -375,7 +393,7 @@ export function clearSteps(g) {
   const {players}=g;
   if (g.phase==='live' || (g.phase==='gather' || g.phase==='pass') && g.ball.z<.81) {
     const h=players.find(p=>p.id===g.owner);
-    if (g.cross) crossStep(h);
+    if (g.cross && g.cross.move!=='wrap' && g.cross.move!=='legs') crossStep(h);
     for (const p of players) if (p!==h) {
       shorten(p,h,-1,'left');
       shorten(p,h,1,'right');
@@ -421,7 +439,10 @@ export function bounceRoom(g,h,b,time=0) {
       const room=.128+.083*scale+(time ? .042 : 0)+(q===h ? 0 : .055*ease((b.z-.14)/.18));
       if (d>=room+.11) continue;
       const len=hypot(x-ax,y-ay)||1;
-      const nx=q===h ? s : (x-ax)/len,ny=q===h ? c : (y-ay)/len;
+      const back=h.move==='wrap' && (b.x-x)*s+(b.y-y)*c<0 ||
+        h.move==='legs' && h.progress>.01 && (key==='left')===(h.hand>0);
+      const dir=back ? -1 : 1;
+      const nx=q===h ? s*dir : (x-ax)/len,ny=q===h ? c*dir : (y-ay)/len;
       const along=u*nx+v*ny;
       const side=abs(u*ny-v*nx);
       // A consistent normal avoids flipping to the opposite side of the

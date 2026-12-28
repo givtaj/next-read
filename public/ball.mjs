@@ -297,7 +297,7 @@ export function prepareCross(g,p) {
 }
 
 export function switchHands(g,p,dt) {
-  const {from,top,gather,start,duration}=g.cross;
+  const {from,top,gather,start,duration,same,move}=g.cross;
   if (g.time<start-1e-9) {
     const age=g.time-start+gather;
     collect(g,p,from,pocket(p,top),age,gather);
@@ -313,27 +313,38 @@ export function switchHands(g,p,dt) {
     return;
   }
   const previous=p.progress;
-  const t=p.progress=clamp((g.time-start)/duration);
-  if (previous<.48 && t>=.48) impact(g,true);
+  const phase=clamp((g.time-start)/duration);
+  // Treat an exact impact as the beginning of the return trip, even
+  // if subdividing the input frame rounded the time a fraction down.
+  const t=p.progress=Math.abs(phase-.48)<1e-10 ? .48 : phase;
+  if (previous<.48 && t>=.48) impact(g,!same);
   const down=t<.48;
   const u=down ? t/.48 : (1-t)/.52;
-  const side=down ? p.hand : -p.hand;
+  const side=down || same ? p.hand : -p.hand;
   const finish=handling(p,0);
   const edge=down ? gather ? [side*top.width,top.lead,top.height] : from.local :
     [side*finish.width,finish.lead,finish.height-.059];
   // Sell the jab outside the knee, pound diagonally past both toes, then
   // let the receiving arm soften and bring the ball back to the hip.
   const blend=down ? u*(.24+.76*u) : u*(1.45-.45*u);
-  const sweep=side*.067*Math.sin(Math.PI*u);
-  const x=mix(edge[0],-.077*p.hand,blend)+sweep;
-  const depth=.739+.09*finish.drive-.11*finish.tight;
-  const y=mix(edge[1],depth,u)+.121*Math.sin(Math.PI*u);
+  const wave=Math.sin(Math.PI*u);
+  const inward=move==='inout';
+  // A low in-and-out feints across the knee, then the wrist sends the
+  // ball back outside. The snatch reaches across the lead foot earlier.
+  const wrap=move==='wrap',legs=move==='legs';
+  const floor=p.hand*(legs ? .017 : wrap ? -.048 : inward ? .276 : same ? .488 : move==='snatch' ? -.171 : -.077);
+  const sweep=side*(legs ? (down ? .023 : .321) : wrap ? (down ? .193 : .319) : inward && down ? -.272 : .067)*wave;
+  const x=mix(edge[0],floor,blend)+sweep;
+  const depth=legs ? .019 : wrap ? -.743 : (move==='hesi' ? .619 : inward ? .783 : .739)+.09*finish.drive-.11*finish.tight;
+  // Angle a between-the-legs bounce in front of the trailing knee,
+  // then recover behind the lead knee and outside the thigh.
+  const y=mix(edge[1],depth,u)+(legs ? (down ? .108 : -.344) : wrap ? -.086 : .121)*wave;
   const period=duration*(down ? .48 : .52);
   const goal=hand(p,x,y,0);
   goal.z=height(edge[2]*scaleOf[p.id],u,period,.331);
-  const target=down ? hand(p,-.077*p.hand,depth,0) : pocket(p,finish,side);
-  travel(g,p,g.cross,goal,target,dt,down,u,period,.094);
-  p.stroke={down,u,top:edge[2],axis:p.angle-p.hand*1.25,omega:-9.4};
+  const target=down ? hand(p,floor,depth,0) : pocket(p,finish,side);
+  travel(g,p,g.cross,goal,target,dt,down,u,period,legs ? .021 : wrap ? .052 : .094);
+  p.stroke={down,u,top:edge[2],axis:p.angle-p.hand*(same ? .42 : 1.25),omega:move==='snatch' ? -12 : -9.4};
   spin(g.ball,p.stroke.axis,dt*p.stroke.omega);
   return t>=1-1e-8;
 }

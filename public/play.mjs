@@ -1,8 +1,9 @@
 import { canDunk } from './dunk.mjs';
-import { createGame, step, shoot, dunk, pass, crossover, targets, warmup, incoming, callPlay } from './game.mjs';
+import { createGame, step, shoot, dunk, pass, crossover, canHandle, targets, warmup, incoming, callPlay } from './game.mjs';
 import { possession } from './possession.mjs';
 import { drawMap } from './map.mjs';
 import { createAudio } from './audio.mjs';
+import { setupGuide } from './move-guide.mjs';
 import { setupLineup } from './lineup.mjs';
 import { initialMode, isLive, route, navigate, readDuel, writeDuel } from './navigation.mjs';
 import { games } from './pickup.mjs';
@@ -21,6 +22,49 @@ const shot = byId('shoot');
 const shotLabel = shot.querySelector('strong');
 const shotHelp = shot.querySelector('small');
 const cross = byId('cross');
+const handles = byId('handles');
+const boxButton = byId('box-out');
+const moveKeys = new Map([...handles.children].map(button=>['Key'+button.getAttribute('aria-keyshortcuts'),button.dataset.move]));
+const handleNames={legs:'Between the legs',cross:'Crossover',double:'Double cross',hesi:'Hesitation',inout:'In-and-out',snatch:'Snatch-back',wrap:'Behind the back'};
+
+function updateHandles(game,active) {
+  const available=active && !defending(game) && !game.match?.free;
+  const move=game.cross;
+  const current=move ? move.again ? 'double' : move.move : '';
+  if (arena.dataset.move!==current) arena.dataset.move=current;
+  const queued=move?.next ?? '';
+  if (arena.dataset.queued!==queued) arena.dataset.queued=queued;
+  if (handles.hidden===available) handles.hidden=!available;
+  if (available) {
+    const again=move?.move==='cross' && !move.again && !queued;
+    const disabled=!canHandle(game,again ? 'double' : 'cross');
+    if (cross.disabled!==disabled) cross.disabled=disabled;
+    cross.classList.toggle('again',again);
+    cross.classList.toggle('queued',queued==='cross');
+    if (cross.getAttribute('aria-label')!=='Crossover') cross.setAttribute('aria-label','Crossover');
+    const hint=again ? 'Cross back (X)' : 'Crossover (X) · Tap twice for a double';
+    if (hint!==cross.title) cross.title=hint;
+    showText(cross.querySelector('span'),again ? 'Again' : 'Cross');
+    for (const button of handles.children) {
+      const kind=button.dataset.move;
+      const disabled=!canHandle(game,kind);
+      if (button.disabled!==disabled) button.disabled=disabled;
+      button.classList.toggle('handling',current===kind);
+      button.classList.toggle('queued',queued===kind);
+    }
+  } else cross.classList.remove('again','queued');
+  const loose=game.phase==='shot' && !game.flight.loading && !game.flight.made;
+  const p=getPlayer(game,game.match?.human ?? game.owner);
+  const showing=(game.match || game.practice) && loose && game.flight.elapsed-game.flight.duration<=.53;
+  const box=showing ? p.seal>.25 ? 'sealed' : p.boxing ? 'boxing' : 'open' : '';
+  if (arena.dataset.box!==box) {
+    arena.dataset.box=box;
+    boxButton.hidden=!showing;
+    showText(boxButton.querySelector('strong'),box==='sealed' ? 'Sealed' : 'Box out');
+    showText(boxButton.querySelector('small'),box==='sealed' ? 'Release' : 'Hold');
+  }
+}
+
 const calls = byId('team-calls');
 const dunkStart = byId('quick-dunks');
 const lineup = byId('dunk-lineup');
@@ -113,8 +157,8 @@ function labelSpace(x,y,w,top,bottom,avoid) {
 
 function updateHud(game, locate, w, h, ready, guard) {
   const p = getPlayer(game);
-  const active = game.phase === 'live';
-  const gathering = game.phase === 'gather' && !game.dunk && !defending(game);
+  const active = game.phase === 'live' && !game.cross?.after;
+  const gathering = (game.phase === 'gather' || game.cross?.after?.type==='shot') && !game.dunk && !defending(game);
   const finish=game.dunk ?? '';
   if (arena.dataset.dunk!==finish) arena.dataset.dunk=finish;
   const hand=p.hand>0 ? 'right' : 'left';
@@ -122,6 +166,7 @@ function updateHud(game, locate, w, h, ready, guard) {
   if (arena.dataset.phase!==game.phase) arena.dataset.phase=game.phase;
   if (arena.dataset.hand!==hand) arena.dataset.hand=hand;
   updateCalls(game,active);
+  updateHandles(game,active);
   if (game.match) {
     matchHud(game,ready,guard);
   } else if (game.practice) {
@@ -140,10 +185,9 @@ function updateHud(game, locate, w, h, ready, guard) {
     clockLine.style.transform = 'scaleX('+game.clock/duration+')';
     score.classList.toggle('urgent',game.clock<2);
   }
-  const close=active ? game.range<=1.65 : gathering && game.atRim && game.meter<.32;
+  const close=active || game.cross?.after?.type==='shot' && game.meter<.32 ? game.range<=1.65 : gathering && game.atRim && game.meter<.32;
   if (!game.match) {
     cross.hidden = !active;
-    cross.disabled = !!game.cross || game.time<p.nextCross;
     shot.classList.toggle('winding',gathering || !!game.shootOnCatch);
     shot.hidden = !active && !gathering && !incoming(game);
     showText(shotLabel,close ? 'Layup' : 'Shoot');
@@ -155,7 +199,7 @@ function updateHud(game, locate, w, h, ready, guard) {
   if (active && !game.match) {
     const surname = p.name.split(' ').at(-1);
     if (!guide.hidden) showText(byId('tip'),ready ? (game.finisher ? 'Choose a player and dunk' : game.practice ? 'No clock · Move to start' : 'Move to start') :
-      '#'+p.id+' '+surname+'  ·  '+(game.cross ? 'Crossover' : game.range<=1.65 ? 'Tap for a layup' :
+      '#'+p.id+' '+surname+'  ·  '+(game.cross ? handleNames[arena.dataset.move] : game.range<=1.65 ? 'Tap for a layup' :
        game.coverage>.65 ? 'Tight defense' : game.coverage>.28 ? 'Contested' : 'Open'));
     const [px,py] = locate(p,1.97);
     const [,feet] = locate(p,0);
@@ -174,10 +218,11 @@ function updateHud(game, locate, w, h, ready, guard) {
         if (width) avoid.push([left+width/2,top+height/2,width/2+49,height/2+24,1e8]);
       }
     }
-    if (game.practice || canDunk(game)) {
-      const touch=w<=720 || h<=500;
-      avoid.push([w,h,touch ? 219 : 261,h<=500 ? 173 : 214,1e8]);
-    }
+    // Reserve the entire thumb area even when a dunk or a call appears
+    // mid-stride. A teammate's label must not steal a touch from a move.
+    const short=h<=500;
+    const touch=w<=940 || short;
+    avoid.push([w,h,touch ? 276 : 301,short ? 224 : 278,1e8]);
     if (game.practice) {
       // Keep tags above the head, including defenders passing behind
       // the cutter. Offscreen players still get their edge buttons.
@@ -289,7 +334,7 @@ export function setupPlay(viewer) {
 
   let game, pivot, beforePause, frame, last, lastPaint, fallback, returnUrl;
   let tape, progress, running;
-  let practice = false, opener, currentMode, guardPointer=null;
+  let practice = false, opener, currentMode, guardPointer=null, boxPointer=null;
   let duel=readDuel(route());
   const cleanButton = byId('court-only');
   function courtOnly(on) {
@@ -302,14 +347,14 @@ export function setupPlay(viewer) {
   let high = reducedMotion.matches, held = null, joystick = null;
   let moveX = 0, moveY = 0;
   const keys = new Set();
-  const active = () => arena.open && menu.hidden && playback.hidden && byId('roster').hidden;
+  const active = () => arena.open && menu.hidden && playback.hidden && byId('roster').hidden && byId('move-guide').hidden;
   const state = () => arena.dataset.state;
   const setState = s => {
     arena.dataset.state = s;
     playback.hidden = s!=='replay';
     if (s==='paused') byId('view-buttons').prepend(playerButton);
     else if (s==='ready' || s==='over') byId('ready-tools').prepend(playerButton);
-    for (const el of [byId('run-score'), byId('match-score'), byId('pass-options'), arena.querySelector('.game-tools'), shot, cross, stick, calls, lineup]) {
+    for (const el of [byId('run-score'), byId('match-score'), byId('pass-options'), arena.querySelector('.game-tools'), shot, cross, stick, calls, lineup, handles, boxButton]) {
       el.inert = s==='over' || s==='paused';
     }
   };
@@ -319,7 +364,13 @@ export function setupPlay(viewer) {
     if (!w || !h) return;
     const lens = follow(game,pivot,dt,w/h,high);
     lens.clean = arena.classList.contains('clean');
-    const ratio = Math.min(2,Math.sqrt(1760000/(w*h)));
+    const locate=drawCourt(game,lens,w,h);
+    updateHud(game,locate,w,h,state()==='ready',guardPointer!==null || keys.has('KeyX'));
+  }
+
+  function drawCourt(game,lens,w,h) {
+    const budget=state()==='moves' ? 2073600 : 1760000;
+    const ratio = Math.min(2,Math.sqrt(budget/(w*h)));
     const live3D = viewer.render(lens,game,Math.round(w*ratio),Math.round(h*ratio));
     let locate;
     if (live3D) {
@@ -344,7 +395,7 @@ export function setupPlay(viewer) {
     byId('radar').hidden = !live3D;
     byId('game-camera').hidden = !live3D;
     byId('open-roster').hidden = !live3D;
-    updateHud(game,locate,w,h,state()==='ready',guardPointer!==null || keys.has('KeyX'));
+    return locate;
   }
 
   function review(now) {
@@ -392,11 +443,11 @@ export function setupPlay(viewer) {
   byId('end-watch').onclick = finishReview;
 
   function clearInput() {
-    if (game?.shootOnCatch) shoot(game,false);
+    if (game?.shootOnCatch || game?.cross?.after?.type==='shot') shoot(game,false);
     if (defending(game)) shoot(game,false);
     keys.clear();
     moveX = moveY = 0;
-    joystick = held = guardPointer = null;
+    joystick = held = guardPointer = boxPointer = null;
     stick.firstElementChild.style.transform = '';
   }
   function showMenu(done) {
@@ -414,6 +465,7 @@ export function setupPlay(viewer) {
     }
     byId('resume').hidden = done;
     byId('next-duel').hidden = !done || currentMode!=='1x1';
+    byId('open-moves').hidden = done;
     byId('photo-mode').hidden = (!practice && !game.match) || done || !viewer.available();
     byId('watch').hidden = !done || byId('game-camera').hidden || !tape?.duration;
     cleanButton.hidden = done || currentMode==='play';
@@ -448,6 +500,7 @@ export function setupPlay(viewer) {
       y:moveY+down('KeyW','ArrowUp')-down('KeyS','ArrowDown'),
       sprint:keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(moveX,moveY)>.93,
       guard:guardPointer!==null || keys.has('KeyX'),
+      box:boxPointer!==null || keys.has('KeyB'),
     },dt,tape?.record);
     audio.update(game);
   }
@@ -549,6 +602,31 @@ export function setupPlay(viewer) {
       showMenu(game.phase==='over');
     }
   }
+  // Watching from Pause or a direct link never steps the live game.
+  const lesson=setupGuide(drawCourt,audio,leaveGuide);
+  function openGuide() {
+    if (!['ready','paused'].includes(state())) return;
+    if (state()==='ready') beforePause='ready';
+    cancelAnimationFrame(frame);
+    audio.stop();
+    setState('moves');
+    byId('game-overlay').hidden=true;
+    const url=route();
+    url.searchParams.set('view','moves');
+    navigate(url);
+    lesson.open(practice,!reducedMotion.matches);
+  }
+  function leaveGuide() {
+    lesson.close();
+    byId('game-overlay').hidden=false;
+    const url=route();
+    url.searchParams.delete('view');
+    navigate(url);
+    setState('paused');
+    pause();
+  }
+  byId('open-moves').onclick=openGuide;
+
   let rosterReturn;
   function rosterUrl(visible) {
     const url=route();
@@ -613,10 +691,11 @@ export function setupPlay(viewer) {
     begin();
     callPlay(game,kind);
   }
-  function crossOver() {
-    if (!active() || defending(game) || game.phase!=='live') return;
+  function crossOver(move='cross') {
+    if (!active() || defending(game) || game.phase!=='live' || game.match?.free) return;
     begin();
-    crossover(game);
+    const again=move==='cross' && game.cross?.move==='cross';
+    crossover(game,again ? 'double' : move);
   }
   function finish(style) {
     if (!active() || !canDunk(game)) return;
@@ -673,19 +752,25 @@ export function setupPlay(viewer) {
     const inspect=view==='players';
     const id=Number(returnUrl.searchParams.get('finisher'));
     returnUrl.searchParams.delete('finisher');
-    if (inspect || view==='matchup') returnUrl.searchParams.delete('view');
+    if (inspect || view==='matchup' || view==='moves') returnUrl.searchParams.delete('view');
     if (initialMode(returnUrl)!=='practice') returnUrl.searchParams.set('mode','compare');
     opener = document.querySelector('main [data-game="'+mode+'"]') ?? byId(mode==='3x3' ? 'open-run' : 'launch');
     arena.showModal();
     viewer.enter();
     startRun(mode,inspect,mode==='3x3' && [7,11,22].includes(id) ? id : null);
     if (view==='matchup' && mode==='1x1') chooseDuel();
+    if (view==='moves') openGuide();
     byId('opening').hidden = true;
   }
   function restoreBoard() {
     if (!game || arena.open) return;
     cancelAnimationFrame(frame);
     roster.exit();
+    if (state()==='moves') {
+      lesson.close();
+      byId('game-overlay').hidden=false;
+      setState('paused');
+    }
     keepRun();
     clearInput();
     game = null;
@@ -699,7 +784,8 @@ export function setupPlay(viewer) {
   }
   arena.addEventListener('close',restoreBoard);
   function cancelView(e) {
-    if (active()) { e.preventDefault(); pause(); }
+    if (state()==='moves') { e.preventDefault(); leaveGuide(); }
+    else if (active()) { e.preventDefault(); pause(); }
     else if (state()==='replay') { e.preventDefault(); finishReview(); }
     else if (state()==='roster' || state()==='photo') { e.preventDefault(); roster.exit(); }
   }
@@ -763,17 +849,35 @@ export function setupPlay(viewer) {
     };
     button.onclick=e=>{ if (!e.detail) finish(style); };
   }
+  for (const button of handles.children) {
+    button.onpointerdown=e=>{
+      if (e.button!==0) return;
+      e.preventDefault();
+      crossOver(button.dataset.move);
+    };
+    button.onclick=e=>{ if (!e.detail) crossOver(button.dataset.move); };
+  }
+  boxButton.onpointerdown=e=>{
+    if (e.button!==0 || !active() || boxPointer!==null) return;
+    e.preventDefault();
+    boxPointer=e.pointerId;
+    boxButton.setPointerCapture(e.pointerId);
+  };
+  boxButton.onlostpointercapture=boxButton.onpointercancel=boxButton.onpointerup=e=>{
+    if (boxPointer===e.pointerId) boxPointer=null;
+  };
   cross.onpointerdown = e => {
-    if (!game?.match || e.button!==0 || !active()) return;
+    if (e.button!==0 || !active()) return;
     e.preventDefault();
     if (!defending(game) && game.phase==='live') return crossOver();
+    if (!game.match) return;
     guardPointer=e.pointerId;
     cross.setPointerCapture(e.pointerId);
   };
-  cross.onlostpointercapture=cross.onpointerup=e=>{
+  cross.onlostpointercapture=cross.onpointercancel=cross.onpointerup=e=>{
     if (guardPointer===e.pointerId) guardPointer=null;
   };
-  cross.onclick = e => { if (!game?.match || !e.detail) crossOver(); };
+  cross.onclick = e => { if (!e.detail) crossOver(); };
   screenCall.onclick = () => call('screen');
   cutCall.onclick = () => call('cut');
   // Mouse/touch actions must leave Space available for the next shot.
@@ -784,6 +888,7 @@ export function setupPlay(viewer) {
   const movement = ['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
   window.addEventListener('keydown',e => {
     if (!arena.open || picker.open || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (state()==='moves') return lesson.key(e);
     if (e.code==='KeyM' && !e.repeat) return chooseDuel();
     // Handle Escape before native dialog dismissal, including rapid
     // returns from the roster or a replay with no new pointer activity.
@@ -816,6 +921,7 @@ export function setupPlay(viewer) {
     }
     if (e.code==='KeyC') byId('game-camera').click();
     if (e.code==='KeyX') crossOver();
+    if (moveKeys.has(e.code)) crossOver(moveKeys.get(e.code));
     if (e.code==='KeyZ') call('screen');
     if (e.code==='KeyB') call('cut');
     if (e.code==='KeyQ' || e.code==='KeyE') dish(e.code==='KeyQ'?0:1);

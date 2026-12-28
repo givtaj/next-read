@@ -2,7 +2,7 @@
 // The time limit on a return is a test assertion only. Practice has no timer.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createGame, step, warmup, pass, targets, crossover, shoot, incoming, callPlay, dunk } from '../public/game.mjs';
+import { createGame, step, warmup, pass, targets, handles, crossover, shoot, incoming, callPlay, dunk } from '../public/game.mjs';
 import { canDunk, finishes } from '../public/dunk.mjs';
 import { chartLimit } from '../public/practice.mjs';
 import { animate } from '../public/animation.mjs';
@@ -14,7 +14,8 @@ assert.ok(Number.isSafeInteger(count) && count>0, 'Expected a positive shot coun
 assert.ok(Number.isInteger(seed) && seed>=0 && seed<=0xffffffff, 'Expected a 32-bit unsigned seed');
 const team=process.argv[4]==='team';
 const dunks=process.argv[4]==='dunks';
-assert.ok(!process.argv[4] || team || dunks,'Use "team" for plays or "dunks" for finishes');
+const moves=process.argv[4]==='handles';
+assert.ok(!process.argv[4] || team || dunks || moves,'Use team, dunks or handles');
 let state = seed;
 function random() {
   state = (Math.imul(state,1664525)+1013904223)>>>0;
@@ -32,7 +33,9 @@ const {ball,players,practice}=g;
 const stats={queued:0,selfRebounds:0,longestReturn:0};
 const lineup=[...players];
 if (dunks) for (const style of finishes) stats[style]=0;
-if (team || dunks) Object.assign(stats,{picks:0,slips:0,cuts:0,set:0});
+if (moves) Object.assign(stats,{boxOuts:0,seals:0,passesOffMove:0,
+  moves:Object.fromEntries(handles.map(name=>[name,0]))});
+if (team || dunks || moves) Object.assign(stats,{picks:0,slips:0,cuts:0,set:0});
 let frames=0,streak=0,best=0,threes=0,madeThrees=0;
 function check() {
   assert.equal(g.ball,ball);
@@ -94,7 +97,7 @@ function runPlay() {
 function throwTo(id) {
   assert.ok(pass(g,id));
   const queue=random()<.38;
-  for (let i=0;i<210 && g.phase==='pass';i++) {
+  for (let i=0;i<336 && (g.phase==='pass' || g.cross?.after);i++) {
     step(g);
     check();
     if (queue && incoming(g) && !g.shootOnCatch) {
@@ -109,10 +112,22 @@ function throwTo(id) {
 function prepare() {
   if (g.phase==='gather') return;
   step(g,move(),random()*.71);
-  if (team && random()<.8 || dunks && random()<.24) runPlay();
+  if (team && random()<.8 || dunks && random()<.24 || moves && random()<.19) runPlay();
   else if (random()<.39) throwTo(targets(g)[random()<.5 ? 0 : 1]);
   if (g.phase==='gather') return;
-  if (random()<.72) crossover(g);
+  if (moves) {
+    for (let i=0;i<3;i++) {
+      const kind=handles[Math.floor(random()*handles.length)];
+      if (crossover(g,kind)) stats.moves[kind]++;
+      step(g,move(),random()*.91,check);
+      if (random()<.16) {
+        stats.passesOffMove+=Number(!!g.cross);
+        throwTo(targets(g)[random()<.5 ? 0 : 1]);
+        if (g.phase==='gather') return;
+      }
+      if (random()<.46) break;
+    }
+  } else if (random()<.72) crossover(g);
   const p=players.find(q=>q.id===g.owner);
   if (dunks && random()<.83) {
     const range=.12+random()*2.33;
@@ -137,28 +152,36 @@ function prepare() {
 
 function attempt(n) {
   prepare();
-  assert.equal(g.phase,'gather');
+  assert.ok(g.phase==='gather' || g.cross?.after?.type==='shot');
   if (!g.dunk) {
     const choice=random();
     const delay=g.range<1.65 && choice<.67 ? .067 :
       choice<.43 ? .496 : choice<.73 ? .19+random()*.135 : .642+random()*.242;
     step(g,{},delay);
-    if (g.phase==='gather') assert.ok(shoot(g,false));
+    if (g.phase==='gather' || g.cross?.after) assert.ok(shoot(g,false));
   }
   const start=g.time, shooter=g.owner, makes=practice.made;
   const queue=n<count && random()<.256;
   let input=move(),self=false,timing;
+  const box=moves && random()<.81;
+  let boxing=false,sealed=false;
   for (let i=0;i<760;i++) {
     if (i%54===0) input=move();
+    if (box) input.box=true;
     step(g,input);
     check();
+    if (box) {
+      const p=players.find(q=>q.id===shooter);
+      if (p.boxing) boxing=true;
+      if (p.seal>.25) sealed=true;
+    }
     if (g.timing) timing=g.timing;
     if (g.phase==='return' && g.board.id===shooter) self=true;
     if (queue && incoming(g) && !g.shootOnCatch) {
       assert.ok(shoot(g,true));
       stats.queued++;
     }
-    if (g.phase==='live' || (g.phase==='gather' && !g.released)) break;
+    if (g.phase==='live' && !g.cross?.after || g.phase==='gather' && !g.released) break;
   }
   assert.equal(g.phase,queue ? 'gather' : 'live',`Seed ${seed}, shot ${n}, phase ${g.phase}`);
   assert.equal(g.owner,shooter);
@@ -184,6 +207,8 @@ function attempt(n) {
   assert.equal(chart.best,best);
   assert.equal(chart.threes,threes);
   assert.equal(chart.madeThrees,madeThrees);
+  if (boxing) stats.boxOuts++;
+  if (sealed) stats.seals++;
   if (self) stats.selfRebounds++;
   stats.longestReturn=Math.max(stats.longestReturn,g.time-start);
 }

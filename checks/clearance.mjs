@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { animate, expression } from '../public/animation.mjs';
 import { createGame, step, warmup, crossover, pass, shoot, callPlay, dunk } from '../public/game.mjs';
+import { moveTake } from '../public/moves.mjs';
 import { dunkTake } from '../art/dunks.mjs';
 import { duelTake, twentyOneTake } from '../art/pickup.mjs';
 import { tide, flare } from '../public/pickup.mjs';
@@ -347,6 +348,119 @@ function pickupDunks() {
     until(()=>g.phase==='live',guard);
     assert.equal(g.match.stats[id].points,1);
   }
+}
+
+// Try every hand change against a live defender with all six rigs.
+// Follow the movement into a pull-up or a box out and the loose ball.
+if (process.argv[2]==='handles') {
+  let seals=0;
+  for (const {game} of moveTake()) inspect(game);
+  for (const id of tide) for (const opponent of flare) {
+    for (const move of ['hesi','inout','snatch','double','wrap','legs']) {
+      const {g,run}=sampleMatch('1x1',move,[id,opponent]);
+      console.log('Checking',id,opponent,move,frame);
+      if (opponent===15) {
+        assert.ok(crossover(g));
+        run({},.72);
+      } else run({x:.38,y:.92},.177);
+      assert.ok(crossover(g,move));
+      run({x:move==='snatch' ? -.42 : .46,y:.51},.84);
+      assert.ok(shoot(g,true));
+      run({},.495);
+      assert.ok(shoot(g,false));
+      run({},.59);
+    }
+    const {g,run,until}=sampleMatch('1x1','box',[id,opponent]);
+    console.log('Checking',id,opponent,'rebound',frame);
+    g.match.stats[opponent].shots=opponent===4 ? 1 : opponent===15 ? 5 : 4;
+    assert.ok(shoot(g,true));
+    run({},.496);
+    assert.ok(shoot(g,false));
+    until(()=>g.owner===opponent);
+    until(()=>g.phase==='gather',{guard:true});
+    assert.ok(shoot(g,true));
+    until(()=>g.phase==='shot',{guard:true});
+    shoot(g,false);
+    assert.equal(g.flight.made,false);
+    for (let i=0;i<630 && g.phase!=='live';i++) {
+      const box=g.phase==='shot' && g.flight.elapsed<g.flight.duration+.35;
+      run({box,guard:true},1/120);
+      if (g.players[0].seal>.25) seals++;
+    }
+    assert.equal(g.phase,'live');
+  }
+  // Lin reaches inside position from a right-hand drive. Bell brakes
+  // on the baseline and has to land outside the turning pivot shoe.
+  {
+    const g=createGame('strong',{mode:'1x1',duel:[11,15]});
+    const drive={x:.1674,y:1,sprint:true}, guard={guard:true};
+    step(g,drive,4/120);
+    assert.ok(crossover(g,'hesi'));
+    step(g,drive,136/120);
+    assert.ok(shoot(g,true));
+    step(g,guard,.5);
+    shoot(g,false);
+    for (let i=0;i<190 && g.owner===11;i++) step(g,guard,1/60);
+    assert.equal(g.owner,15);
+    for (let i=0;i<300 && g.phase!=='gather';i++) step(g,guard,1/60);
+    assert.ok(shoot(g,true));
+    for (let i=0;i<60 && g.phase!=='shot';i++) step(g,guard,1/60);
+    assert.equal(g.flight.made,false);
+    step(g,{guard:true,box:true},1.37,inspect);
+    assert.ok(g.players[1].motion.post?.w>.7);
+  }
+  // Crash the boards with each shooter in continuous practice. Check
+  // the near hand of all three defenders and the return to live play.
+  const braced=new Set();
+  for (const [id,x] of [[7,0],[11,.38],[22,-.38]]) {
+    const g=createGame('strong',{mode:'3x3'});
+    if (g.owner!==id) {
+      assert.ok(pass(g,id));
+      for (let i=0;i<360 && g.phase!=='live';i++) step(g);
+    }
+    assert.equal(g.owner,id);
+    assert.ok(crossover(g,'inout'));
+    step(g,{x,y:1,sprint:true},.6);
+    assert.ok(shoot(g,true));
+    step(g,{},.287);
+    assert.ok(shoot(g,false));
+    for (let i=0;i<690 && g.phase!=='live';i++) {
+      step(g,{box:true},1/120,inspect);
+      for (const p of g.players) if (p.motion.post?.w>.7) braced.add(p.id);
+    }
+    assert.equal(g.phase,'live');
+    assert.equal(g.owner,id);
+  }
+  assert.deepEqual(braced,new Set(flare));
+  // Call a finish while the ball is behind the heels or between the legs.
+  // Include the actual gather, so a correct landing can't hide clipping
+  // on the way back into a shot, an outlet pass or a dunk.
+  for (const move of ['legs','wrap']) for (const kind of ['shot','pass','dunk']) {
+    for (const progress of [.09,.29,.45,.53,.73,.89]) {
+      const g=createGame('strong',{mode:'3x3',finisher:kind==='dunk' ? 7 : null});
+      if (kind!=='dunk') step(g,{x:.18,y:.99},.22);
+      assert.ok(crossover(g,move));
+      step(g,{x:.17,y:.42},g.cross.gather+progress*g.cross.duration,inspect);
+      if (kind==='shot') assert.ok(shoot(g,true));
+      if (kind==='pass') assert.ok(pass(g,11));
+      if (kind==='dunk') assert.ok(dunk(g,'Tomahawk'));
+      for (let i=0;i<96 && g.cross;i++) step(g,{},1/120,inspect);
+      assert.equal(g.cross,null);
+      assert.equal(g.phase,kind==='pass' ? 'pass' : 'gather');
+      step(g,{},kind==='dunk' ? .53 : .35,inspect);
+    }
+  }
+  for (const [a,b] of [['hesi','wrap'],['wrap','inout'],['legs','wrap'],['inout','legs'],['snatch','cross'],['inout','snatch']]) {
+    const {g,run,until}=sampleMatch('1x1',a+' to '+b);
+    assert.ok(crossover(g,a));
+    until(()=>g.players[0].progress>.54,{y:.49});
+    assert.ok(crossover(g,b));
+    until(()=>!g.cross,{y:.33});
+    run({},.24);
+  }
+  assert.ok(seals>0,'Need contact on a box out');
+  console.log('PASS',{frames:frame,playerPairs,deepest,seals,braced:[...braced]});
+  process.exit(0);
 }
 
 // Exercise both uniforms in every duel. Follow each opening crossover

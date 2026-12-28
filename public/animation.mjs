@@ -234,7 +234,7 @@ function leg(write,bones,side,hip,step,pose) {
   const foot = [...ankle], shoe=basis(yaw,pitch);
   if (!step.contact) clearToe(foot,shoe,pose.ball,bones.scale);
   const load = max(0,side*(pose.motion?.loadLeg ?? 0));
-  const open = pose.guard ? .31 : .17;
+  const open = .17+.14*(pose.defending ?? 0)+.285*(pose.motion?.hipOpen ?? 0);
   const turn = clamp(yaw,-.92,.92)*.55+side*(open*(1-pose.speed*.72)-.121*load);
   const hint=[sin(turn),cos(turn),.035];
   let bent = bend(hip,foot,...bones.legLength,hint);
@@ -455,7 +455,7 @@ function freeHand(side,pose) {
 function handle(side,pose,ball,scale) {
   const {hand,crossing,crossProgress:t,rock,height,speed,forward,pump,stroke} = pose;
   const pushing = hand===side;
-  const active = !crossing ? Number(pushing) :
+  const active = !crossing || pose.sameHand ? Number(pushing) :
     pushing ? 1-ease(.34,.716,t) : ease(.113,.521,t);
   const cut = crossing ? ease(.0,.37,t)*(1-ease(.52,.964,t)) : 0;
   const run = ease(.1,.94,forward)*speed;
@@ -480,6 +480,21 @@ function handle(side,pose,ball,scale) {
   // Brush the outside seam, roll the wrist over the ball and let the
   // fingertips follow it down. On the way up the palm opens in advance.
   const roll=(down ? ease(0,.419,u) : 0);
+  // Roll the inside edge of the palm behind the hip, then open the
+  // receiving wrist on the far side instead of reaching through the body.
+  const wrap=pose.wrap || pose.legs && !pushing ? ease(.36,.035,ball[1]) : 0;
+  let behind;
+  if (wrap) {
+    const sweep=ease(-.05,.34,-ball[1]);
+    // Start rolling the wrist during the gather. The outgoing palm
+    // stays on that panel as a rising dribble turns into the push.
+    const catchAt=palmOn(ball,scale,[side*.612,pushing ? .539 : -.115,1],
+      [-side*.63,pushing ? -.7 : .79,-.157],[side*.79,-.8,-.4]);
+    const low=reach([side*(.562+.044*sweep),-.191-.151*sweep,height+.113],
+      [-side*.29,-.73,-.692],[side*.401,-.71,.644],[side,-1,-.29],.719,.071);
+    const trail=max(ease(.276,.728,u),ease(.202,.394,waist-ball[2]));
+    behind=toward(catchAt,low,trail);
+  }
   const push=palmOn(ball,scale,[side*(.266+.41*cut-.106*roll),-.215-.355*run+.548*roll,1],
     [-side*(.296+.774*cut),1,.09],[side*(.69-.35*roll),-1,-.285]);
   const trail=down ? ease(.336,.688,u) : ease(.383,.729,u);
@@ -491,7 +506,8 @@ function handle(side,pose,ball,scale) {
       max(height-.039+.048*run+.189*recoil-.038*cut,ball[2]+.192+.097*snap)],
     [-side*(.234+.68*cut),.828-.30*snap,-.348-.692*snap+.315*recoil],
     [side*.324,.35+.44*snap,.947],[side*.41,-1,-.27],.69-.18*snap,.071+.14*snap);
-  return toward(shield,toward(push,follow,free),active);
+  const normal=toward(push,follow,free);
+  return toward(shield,behind ? toward(normal,behind,wrap) : normal,active);
 }
 
 // The wrist rolls under the ball at the top of the windmill. For a
@@ -828,6 +844,26 @@ function arm(write,bones,side,shoulder,pose,ball) {
     }
   } else {
     target = freeHand(side,pose);
+    if (pose.defending!==Number(guard) && action!=='portrait') {
+      const other=freeHand(side,{...pose,guard:!guard});
+      target=toward(target,other,guard ? 1-pose.defending : pose.defending);
+    }
+    const post=pose.motion.post;
+    if (post && side===post.side) {
+      // Keep fingers up and the elbow bent. Retract the hand as the
+      // opponent gets to the ball or steps out of the way.
+      const palm=reach([side*max(.152,side*post.x),post.y,post.z],
+        [side*.154,.158,.951],[-post.x,-post.y,.15],[side*.73,-.69,-.93],.717,.075);
+      target=toward(target,palm,post.w);
+    }
+    if (pose.seal) {
+      // Feel the lane behind the hips without swinging an elbow through
+      // the runner. Leave the hands open to turn and high-point the ball.
+      const narrow=crowded(side,pose);
+      const brace=reach([side*(.639-.246*narrow),.121+.217*narrow,height+.265+.057*rock],
+        [side*.73,.61,.29],[side*.79,-.56,.12],[side*.77,-1,-.38],.86,.067);
+      target=toward(target,brace,pose.seal);
+    }
     if (action==='contest') {
       const leading = side===pose.blockHand || pose.vertical;
       const delay = (trailer ? .053 : 0)+(leading ? 0 : .075);
@@ -917,7 +953,8 @@ function arm(write,bones,side,shoulder,pose,ball) {
   const outside=ease(.339,.535,side*wrist[0])*(1-ease(.04,.375,wrist[2]-shoulder[2]));
   const high=ease(-.508,-.066,wrist[2]-shoulder[2]);
   const clearance=mix(-.39,action==='rebound' ? .128 : .189,high)-.282*outside;
-  const backswing=pose.dunk && side===pose.finishHand ?
+  const backswing=pose.wrap || pose.legs ? ease(.222,-.11,wrist[1])*ease(.224,.493,side*wrist[0]) :
+    pose.dunk && side===pose.finishHand ?
     ease(.11,.386,pose.dunk.u)*(1-ease(.198,.346,pose.dunk.after)) : 0;
   wrist[1] = max(wrist[1],shoulder[1]+clearance-.595*backswing);
   const line = delta(wrist,shoulder);
@@ -938,7 +975,7 @@ function arm(write,bones,side,shoulder,pose,ball) {
   // stationary rear-facing pole can reverse an entire arm near the face.
   const overhead = ease(-.27,.175,wrist[2]-shoulder[2]);
   elbowHint[1] = max(elbowHint[1],mix(-1.06,.23,overhead));
-  if (backswing) {
+  if (backswing && pose.dunk) {
     // At full extension the elbow travels outside and above the lip.
     // Driving it forward like a jump shot would bisect the net.
     const drive=ease(.73,.942,pose.dunk.u);
@@ -952,7 +989,7 @@ function arm(write,bones,side,shoulder,pose,ball) {
   }
   const bent = bend(shoulder,wrist,a,b,elbowHint);
   let elbow = pose.leg ? clearElbow(bent,shoulder,wrist,pose.leg.knee,.153) : bent;
-  if (action==='rebound' || action==='idle' && pose.ball) {
+  if (pose.wrap || pose.legs || action==='rebound' || action==='idle' && pose.ball) {
     elbow=clearElbow(elbow,shoulder,wrist,pose.ball,.126/scale+(action==='rebound' ? .054 : .069));
   }
   const spread = unit(cross(fingers,normal)), forward = unit(fingers);
@@ -1021,6 +1058,7 @@ function athlete(rig, palette, { ball, time = 0 }, player) {
   }
   const runner = action==='layup' ? ease(player.layupAt,player.layupAt+.124,t) : 0;
   const guard = player.team === 'defense';
+  const defending=motion.defending ?? Number(guard);
   const hand = player.hand === -1 ? -1 : 1;
   const crossing = action === 'cross';
   const dribbling = crossing || action === 'dribble';
@@ -1053,9 +1091,12 @@ function athlete(rig, palette, { ball, time = 0 }, player) {
   const crossProgress = crossing ? t : entry?.progress ?? 0;
   const originHand = entry?.hand ?? hand;
   const influence = crossing ? 1 : entry ? 1-ease(0,.27,t) : 0;
-  const transfer = ease(.24,.81,crossProgress);
+  const move=entry?.move ?? player.move;
+  const sameHand=move==='hesi' || move==='inout';
+  const hesitation=move==='hesi' ? influence*ease(0,.141,time-player.moveAt)*(1-ease(.03,.46,crossProgress)) : 0;
+  const transfer = sameHand ? 0 : ease(.24,.81,crossProgress);
   const carrySide = mix(hand,originHand*(1 - 2*transfer),influence);
-  const fake = influence*originHand*(ease(0,.24,crossProgress) -
+  const fake = influence*originHand*(move==='inout' ? -1 : move==='hesi' ? .25 : 1)*(ease(0,.24,crossProgress) -
     2*ease(.24,.74,crossProgress) + ease(.74,1,crossProgress));
   const stroke = player.stroke;
   // Shoulder compression trails the push, while the hips prepare to move
@@ -1066,8 +1107,8 @@ function athlete(rig, palette, { ball, time = 0 }, player) {
   const support = motion.loadLeg*(1-stand);
   const brake = abs(support);
   const push = motion.push*(1-stand);
-  const breathe = .008*rock+.014*bounce-.044*pound;
-  const base = guard ? (trailer ? .841 : .815) : mix(.915,.831,stance);
+  const breathe = .008*rock+.014*bounce-.044*pound+.069*hesitation;
+  const base = mix(mix(.915,.831,stance),trailer ? .841 : .815,defending);
   const running = .897+.029*sin(stride*2-.38)+.031*forward-.087*abs(across);
   const board = action==='rebound' ? t : 0;
   const scoop = board*ease(0,.62,1.187-localBall[2]);
@@ -1081,22 +1122,23 @@ function athlete(rig, palette, { ball, time = 0 }, player) {
   const check=(motion.dive ?? 0)*motion.glance*(1-stand);
   const lunge=(motion.bite ?? 0)*(1-stand);
   const look=(motion.trail ?? 0)*motion.glance*(1-stand);
-  const height = mix(mix(base+breathe,running,speed),1.011,stand)-.048*sit-.031*abs(lunge)-.084*brace
+  const seal=(motion.seal ?? 0)*(1-stand)*(1-board);
+  const height = mix(mix(base+breathe,running,speed),1.011,stand)-seal*mix(.123,.046,defending)-.048*sit-.031*abs(lunge)-.084*brace
     - (.077+.049*load)*dip - .062*low - .035*abs(fake) - .081*brake - .042*tight - .088*absorb - .171*scoop - .09*crouch;
   const shift = .074*lunge+(lead*.029+.021*rock-.023*carrySide*bounce)*planted+.067*fake+.093*support
     +.038*carrySide*planted*pound+(shooting ? .05*player.form.first*dip : 0);
-  const setback = mix(-.13-.023*guard-.024*brace,-.058,speed);
+  const setback = mix(-.13-.023*defending-.024*brace,-.058,speed);
   const pelvis = [shift+sin(stride)*speed*.03-.031*accel-.037*inside,
-    mix(setback,-.003,stand)-.026*thrust-.042*brake,height];
+    mix(setback,-.003,stand)-.062*seal-.026*thrust-.042*brake,height];
   const stretch=runner*ease(.265,.595,t)*(1-ease(.629,.882,t));
   const sway = shooting ? (.054+.052*load)*(1-runner) : 0;
-  const lean = mix(.049*brace+.089*abs(lunge)-.057*(motion.high ?? 0)+(guard ? .317 : .23)+.134*carry+.123*forward+.138*dip+
+  const lean = mix(.049*brace-.154*hesitation+.089*abs(lunge)-.057*(motion.high ?? 0)+.23+.087*defending+.134*carry+.123*forward+.138*dip+
     .122*thrust+.136*low+.087*pound+.078*tight+.115*brake+.072*push+.103*absorb+.34*scoop+.439*crouch-.145*straighten,
     .035+.061*runner-.121*stretch-sway*ease(.315,.626,t),stand);
   const twist = .237*check+.259*look-.262*lunge+.133*pump-.249*inside+planted*(1-brace)*mix(-lead*(.152+.041*rock),carrySide*(.277+.049*rock),carry)
     + .2*tight*carrySide - .138*carrySide*pound + .154*fake + .103*carrySide*carry*speed + .14*across - .113*support
     - (shooting ? player.finishHand*((.101+.103*runner+.142*stretch)*stand+.129*dip) : 0);
-  const roll = .145*lunge+planted*(guard ? lead*.075 : carrySide*carry*(.094-.027*bounce))
+  const roll = .145*lunge+planted*mix(carrySide*carry*(.094-.027*bounce),lead*.075,defending)
     + .036*pump+.178*inside+.105*carrySide*pound+.14*fake+.172*accel+.073*across-.132*support*push
     - (shooting ? player.finishHand*(.058+.042*runner+.09*stretch)*stand : 0);
   const wind=dunk ? ease(.132,.67,dunk.u)*(1-ease(.68,.982,dunk.u)) : 0;
@@ -1113,12 +1155,12 @@ function athlete(rig, palette, { ball, time = 0 }, player) {
   const tilt = motion.tilt - stand*.125;
   const skull=spine(write,bones,pelvis,hips,axes,basis(headTurn,tilt));
   const pose = { axes, skull, pelvis, action, dunk, progress:t, pump, speed, guard, height:pelvis[2], lead, stance, trailer, rock,
-    motion, tight, forward, across, pickup, catchAge, stroke, runner, pickupDelay:player.pickupDelay,
+    motion, seal, defending, tight, forward, across, pickup, catchAge, stroke, runner, pickupDelay:player.pickupDelay,
     ball:actualBall, attack:player.form?.attack ?? 0,
     vertical:player.challenge?.vertical,inside:player.form?.inside, feed:player.feed ?? 0, overhead:player.overhead, sling:player.sling ?? 0, blockHand:player.challenge?.hand ?? lead,
     beat:sin(4.7*time+player.id*.71), finishHand:player.finishHand ?? 1, releaseAt:player.releaseAt,
     receiveAt:[.5*sin(player.angle-angle),.5*cos(player.angle-angle),1.36],
-    hand:originHand, crossing:crossing || Boolean(entry), crossProgress };
+    hand:originHand, sameHand, wrap:move==='wrap', legs:move==='legs', crossing:crossing || Boolean(entry), crossProgress };
   for (const side of [-1,1]) {
     const hip = add(pelvis, hips[0], .107*side);
     pose.leg=leg(write,bones,side,hip,feet[side<0 ? 0 : 1],pose);

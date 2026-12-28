@@ -16,6 +16,16 @@ const handling = p => p.action==='dribble' || p.action==='cross';
 function placement(p,m,side,horizon=0) {
   const scale = scaleOf[p.id];
   const a = m.heading+clamp(m.turn*horizon,-.96,.96), s = sin(a), c = cos(a);
+  if (m.split) {
+    // Leave the floor between the shoes open. Forecast only the
+    // distance remaining under the crossover's braking acceleration.
+    const ahead=side!==p.hand;
+    const brake=min(horizon,hypot(p.vx,p.vy)/25)*.5;
+    const wide=side*(ahead ? .368 : .336)*scale;
+    const along=(ahead ? .254 : -.34)*scale;
+    return {x:p.x+wide*c+along*s+p.vx*brake, y:p.y-wide*s+along*c+p.vy*brake,
+      yaw:a+side*(ahead ? .256 : .382)};
+  }
   const vx = p.vx*c-p.vy*s, vy = p.vy*c+p.vx*s;
   const speed = hypot(vx,vy);
   const run = ease(speed/3.3);
@@ -36,6 +46,11 @@ function placement(p,m,side,horizon=0) {
     width=mix(width,.327,weight);
     plant=mix(plant,-.061+side*.029,weight);
     open=mix(open,.229,weight);
+  }
+  if (m.seal) {
+    width=mix(width,.396,m.seal);
+    plant=mix(plant,-.054+side*.044,m.seal);
+    open=mix(open,.399,m.seal);
   }
   if (loaded) {
     width = defensive ? .255 : .178;
@@ -206,9 +221,9 @@ function advance(p,m,foot,side,dt) {
     const narrow=ease((.419-near)/.141)*ease((u-.41)/.48);
     goal.yaw+=side*min(.136,dt*6.28)*narrow*ease((angle-.49)/.279);
   }
-  if (m.load && other.contact && angle>.48) {
-    // At the end of a turning gather the toes can point toward one
-    // another. Land outside the toe box of the first planted shoe.
+  if ((m.load || m.post?.w>.08) && other.contact && angle>.48) {
+    // A turning gather or a stop behind a rebounder can bring the
+    // toes together. Land outside the toe box of the planted shoe.
     const facing=other.yaw-side*angle*.5;
     const nx=side*cos(facing),ny=-side*sin(facing);
     const gap=(goal.x-other.x)*nx+(goal.y-other.y)*ny;
@@ -239,10 +254,13 @@ function swing(p,m,foot,side,urgent) {
   const planting = m.cut?.side===side && m.cut.age<m.cut.strike && m.cut.strike-m.cut.age<.162;
   const shuffle = ease((abs(p.vx*cos(m.heading)-p.vy*sin(m.heading))-.92)/2.54);
   const burst = ease((hypot(m.ax,m.ay)-3)/7)*(1-ease((speed-1)/2.19));
+  const checking=m.post?.w>.08 && !planting;
   const contain = m.slide>.38 && !m.load;
   let duration = planting ? max(.064,m.cut.strike-m.cut.age) : urgent ? .126 :
     min(m.period*(.72+.305*run+.31*recovery),.191+.056*recovery-.032*shuffle-.024*burst);
   if (contain && !planting) duration=min(duration,.149-.026*shuffle-.027*m.brake);
+  // Short, low steps as the runner checks his stride against a seal.
+  if (checking) duration=min(duration,.106);
   // When the support shoe is already behind the hip, land the
   // next step sooner. Otherwise two full strides can swing together.
   const support=side<0 ? m.right : m.left;
@@ -261,7 +279,7 @@ function swing(p,m,foot,side,urgent) {
   const goal = placement(p,m,side,duration);
   const distance = hypot(goal.x-foot.x,goal.y-foot.y);
   const height = mix(.028,planting ? .057 : .127,recovery)*clamp(distance/.54,.45,1.2)*
-    (contain ? .73 : stride);
+    (checking ? .34 : contain ? .73 : stride);
   const {x,y,yaw,pitch,lift}=foot;
   // Redirecting a shoe that is already in the air must preserve
   // its clearance from the planted foot across the new trajectory.
@@ -290,13 +308,15 @@ function plantForCut(p,m,g,dt) {
       power:.39+.61*f.power,jab:true};
   } else if (fresh || (!cross && !m.cut && intent && !m.load && !p.jump)) {
     if (fresh) m.crossAt = cross.start;
-    const x = fresh ? cos(cross.angle)*p.hand : intent.x;
-    const y = fresh ? -sin(cross.angle)*p.hand : intent.y;
+    const leg=fresh && cross.move==='inout' ? -p.hand : p.hand;
+    const brace=fresh && cross.move==='snatch' ? .965 : 0;
+    const x = fresh ? cos(cross.angle)*leg*(1-brace)+sin(cross.angle)*brace : intent.x;
+    const y = fresh ? -sin(cross.angle)*leg*(1-brace)+cos(cross.angle)*brace : intent.y;
     const across = x*cos(m.heading)-y*sin(m.heading);
-    const side = fresh ? p.hand : abs(across)>.27 ? Math.sign(across) :
+    const side = fresh ? leg : abs(across)>.27 ? Math.sign(across) :
       !m.left.contact ? -1 : !m.right.contact ? 1 : m.lead;
-    const strike = fresh ? cross.start-g.time+.091 : clamp(intent.stop-.095,.079,.208);
-    m.cut = {x,y,side,age:0,strike,power:fresh ? 1 : clamp((intent.speed-.95)/3.45,.32,1)};
+    const strike = fresh ? cross.start-g.time+(cross.move==='legs' ? .19 : .091) : clamp(intent.stop-.095,.079,.208);
+    m.cut = {x,y,side,age:0,strike,power:fresh ? (cross.move==='hesi' ? .63 : 1) : clamp((intent.speed-.95)/3.45,.32,1)};
   }
   const cut = m.cut;
   const t = cut ? cut.age-cut.strike : 1;
@@ -304,6 +324,28 @@ function plantForCut(p,m,g,dt) {
   const power = cut && !m.load && !p.jump ? cut.power : 0;
   m.loadLeg = mix(m.loadLeg,press*power*(cut?.side ?? 0),1-exp(-dt*37));
   m.push = ease(t/.077)*(1-ease((t-.091)/.173))*power;
+}
+
+// A short retreat with the pushing foot, then a step toward the
+// basket with the receiving foot. Leave the plants in world space
+// through the low part of the dribble and drive off the back foot.
+function splitSteps(p,m,age,dt) {
+  m.split=true;
+  for (const side of [-1,1]) {
+    const key=side<0 ? 'left' : 'right';
+    const front=p.hand!==side;
+    let foot=m[key];
+    const start=front ? -.049 : -.186;
+    if (age>=start && age-dt<start) {
+      foot=swing(p,m,foot,side,true);
+      foot.duration=front ? .149 : .136;
+      foot.height=front ? .073 : .043;
+      m.count++;
+    }
+    m[key]=advance(p,m,foot,side,dt);
+  }
+  m.lead=p.hand;
+  m.next=0;
 }
 
 // One-two into a pull-up. A normal running step could still be swinging
@@ -398,7 +440,7 @@ function urgency(p,m,foot,side) {
 // Scan the next fraction of a stride. A runner slips his free arm past
 // the defender's ribs. The defender folds the near elbow before contact.
 function shoulders(p,m,g,dt) {
-  let left=0,right=0,inside=0;
+  let left=0,right=0,inside=0,post;
   const c=cos(m.heading),s=sin(m.heading);
   for (const q of g.players) {
     if (p===q) continue;
@@ -416,6 +458,22 @@ function shoulders(p,m,g,dt) {
     const across=(dx*c-dy*s)/d,front=(dx*s+dy*c)/d;
     left=max(left,tight*ease((.805*front-.77*across+.084)/.632));
     right=max(right,tight*ease((.805*front+.77*across+.084)/.632));
+    // When the lane closes, absorb the stop with the near palm instead
+    // of continuing the running swing through the rebounder's back.
+    if (q.seal && !p.boxing && !p.jump && p.action==='idle') {
+      const dist=hypot(x,y) || .01;
+      const back=(x*sin(q.motion.heading)+y*cos(q.motion.heading))/dist;
+      const face=(x*s+y*c)/dist;
+      const amount=ease((1.83-dist)/.64)*ease((back-.75)/.22)*
+        ease((face-.21)/.39)*ease(q.seal/.49);
+      if (amount>(post?.amount ?? 0)) {
+        // The inside thumb is closest to the jersey when both
+        // players are square. Give it room before the last step.
+        const pad=.346+.085*ease((face-.805)/.16);
+        const gap=(dist-pad*scaleOf[q.id])/scaleOf[p.id];
+        post={amount, x:gap*(x*c-y*s)/dist, y:gap*face, z:1.074*scaleOf[q.id]/scaleOf[p.id]};
+      }
+    }
     // Drop the inside shoulder on the stride past a defender. Come
     // back upright as soon as the guard falls behind the near hip.
     if (p.id===g.owner && g.phase==='live' && (guard(q) || q.route?.planted)) {
@@ -426,6 +484,13 @@ function shoulders(p,m,g,dt) {
   }
   const flex=(v=0,next)=>mix(v,next,1-exp(-dt*(next>v ? 34 : 13)));
   m.inside=mix(m.inside ?? 0,inside,1-exp(-dt*16));
+  const last=m.post;
+  if (post || last) {
+    const target=post ?? last;
+    const w=flex(last?.w,post?.amount ?? 0);
+    const side=last && last.w>.12 ? last.side : Math.sign(target.x) || 1;
+    m.post=w<.002 ? undefined : {...target,w,side};
+  }
   m.leftArm=flex(m.leftArm,left);
   m.rightArm=flex(m.rightArm,right);
 }
@@ -498,12 +563,20 @@ export function footwork(p,dt,g) {
   const blend = 1-exp(-dt*12);
   m.ax = mix(prev.ax,clamp((p.vx-prev.vx)/dt,-26,26),blend);
   m.ay = mix(prev.ay,clamp((p.vy-prev.vy)/dt,-26,26),blend);
+  m.split=false;
+  m.hipOpen=mix(prev.hipOpen ?? 0,p.move==='legs' && p.progress<.6 ? 1 : 0,1-exp(-dt*17));
+  // The rebound changes possession immediately. The shoulders and
+  // knees still need a fraction of a second to come out of the stance.
+  const defending=Number(guard(p));
+  const stance=prev.defending ?? defending;
+  m.defending=stance+clamp(defending-stance,-dt*7,dt*7);
   const receive = (g.phase==='return' && p.id===g.owner) || (g.phase==='pass' && p.id===g.receiver)
     || p.action==='rebound';
   const recovering=p.action==='contest' && p.progress>.47 && !p.jump;
   const chase = !receive && (p.action==='idle' || recovering || (p.progress>=1 && !handling(p))) && speed>1;
+  m.seal=mix(prev.seal ?? 0,p.boxing ? .59+.41*p.seal : 0,1-exp(-dt*(p.boxing ? 14 : 22)));
   let facing = p.angle;
-  if (chase) {
+  if (chase && !p.boxing) {
     const run = ease((speed-(guard(p) ? 3.03 : 1.5))/1.85);
     const offset=delta(atan2(p.vx,p.vy)-p.angle);
     const handler=g.players.find(q=>q.id===g.owner);
@@ -600,6 +673,10 @@ export function footwork(p,dt,g) {
     gatherSteps(p,m,g,dt);
     return m;
   }
+  if (p.move==='legs' && g.time>=g.cross.start-.186 && p.progress<.628) {
+    splitSteps(p,m,g.time-g.cross.start,dt);
+    return m;
+  }
   m.left = advance(p,m,prev.left,-1,dt);
   m.right = advance(p,m,prev.right,1,dt);
   if (p.route?.planted) return m;
@@ -636,10 +713,16 @@ export function footwork(p,dt,g) {
     const other = side<0 ? m.right : m.left;
     // A hard turn into a catch-and-shoot can require a short hop to
     // square both feet. Keeping one pinned here crosses the legs.
-    const grounded=p.route?.role==='screen' || m.slide>.37 && !m.load || p.action==='contest' && p.challenge?.vertical;
+    const checking=m.post?.w>.08;
+    const grounded=checking || m.seal>.61 || p.route?.role==='screen' || m.slide>.37 && !m.load || p.action==='contest' && p.challenge?.vertical;
     const support=cut?.jab && cut.side===side && cut.age<cut.strike+.079;
-    const atLimit=max(left,right)>4 && m.slide!==undefined;
-    const supported = atLimit || !support && (other.contact || (!grounded && (speed>2.42 || urgent)));
+    const escape=checking && hypot(m[key].x-p.x,m[key].y-p.y)>.56;
+    const atLimit=escape || max(left,right)>4 && m.slide!==undefined;
+    // Keep the outside foot down through a box-out turn until
+    // the inside one can land wide enough to bear the weight.
+    const across=(other.x-p.x)*cos(m.heading)-(other.y-p.y)*sin(m.heading);
+    const planted=other.contact && (!checking || -side*across>.179);
+    const supported = atLimit || !support && (planted || (!grounded && (speed>2.42 || urgent)));
     if (m[key].contact && supported) {
       m[key] = swing(p,m,m[key],side,m.load || (urgent && speed<2.1));
       m.lead = -side;

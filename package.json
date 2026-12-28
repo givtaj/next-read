@@ -1,6 +1,6 @@
 {
   "name": "next-read",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Single-player pickup basketball, 3-on-3 practice, a timed possession and a matchup-aware decision solver.",
   "scripts": {

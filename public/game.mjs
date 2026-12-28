@@ -117,33 +117,81 @@ function shotWindow(g) {
   g.sweet = [.62 - halfWidth, .62 + halfWidth];
 }
 
-// A nearby defender with his weight in the lane takes a step toward the
-// feint. His momentum, the player's exit angle and contact decide the gap.
-export function crossover(g) {
-  if (g.match && (g.owner!==g.match.human || g.match.free)) return false;
-  return crossBall(g);
+// A second tap can queue exactly one return cross, never a repeating chain.
+export const handles=['cross','double','hesi','inout','snatch','wrap','legs'];
+
+// Once the bounce is on the way up, one follow-up can be called early.
+// A shot or pass always takes priority. There is no queue across possessions.
+export function canHandle(g,move) {
+  if (g.phase!=='live' || !handles.includes(move) ||
+      g.match && (g.owner!==g.match.human || g.match.free)) return false;
+  const p=player(g), c=g.cross;
+  if (!c) return g.time>=p.nextCross;
+  if (c.again || c.next || c.after) return false;
+  if (move==='double') return c.move==='cross';
+  return p.progress>=.48 && c.move!==move;
 }
 
-function crossBall(g) {
+export function crossover(g,move='cross') {
+  if (!canHandle(g,move)) return false;
+  if (!g.cross) return crossBall(g,move);
+  if (move==='double') g.cross.again=true;
+  else g.cross.next=move;
+  return true;
+}
+
+function crossBall(g,move='cross',second=false) {
   const p = player(g);
-  if (g.phase!=='live' || g.cross || g.time<p.nextCross) return false;
+  if (g.phase!=='live' || g.cross || !second && g.time<p.nextCross) return false;
   const angle = bearing(p,hoop);
   p.catchEntry = p.action==='catch' ? p.progress : null;
-  g.cross = {angle,...prepareCross(g,p)};
+  const same=move==='inout' || move==='hesi';
+  const plan=prepareCross(g,p);
+  if (move==='double') plan.duration=second ? .344 : .334;
+  if (move==='hesi') {
+    // Let the rising bounce hang high outside the hip before punching it down.
+    plan.top.height=Math.max(plan.top.height,1.116);
+    plan.gather+=.154;
+    plan.start+=.154;
+    plan.duration=.453;
+  }
+  if (move==='wrap') {
+    // A longer first touch gets the ball outside the hip before the
+    // driving hand pushes behind both heels to the receiving hand.
+    Object.assign(plan.top,{width:.621,lead:.019,height:.946});
+    plan.start+=.133;
+    plan.gather+=.133;
+    plan.duration=.516;
+  }
+  if (move==='legs') {
+    // The back foot takes the brake, the other foot steps forward,
+    // then the ball goes under the lead thigh. Allow a full-speed
+    // runner time to get his weight over both shoes.
+    Object.assign(plan.top,{width:.573,lead:.474,height:.893});
+    plan.gather=Math.max(plan.gather,.187+.023*Math.hypot(p.vx,p.vy));
+    plan.start=g.time+plan.gather;
+    plan.duration=.461;
+  }
+  if (move==='inout') plan.duration=.394;
+  if (move==='snatch') plan.duration=.423;
+  g.cross = {angle,...plan,move,same,again:move==='double' && !second,second};
+  p.move=move;
+  p.moveAt=g.time;
   p.progress = 0;
   p.action = 'cross';
-  p.nextCross = g.time+.66;
+  p.nextCross = move==='cross' ? g.time+.66 : plan.start+plan.duration+(same ? .065 : .105);
   return true;
 }
 
 function finishCross(g, p) {
-  if (p.progress>=.48) {
+  if (!g.cross.same && p.progress>=.48) {
     p.hand *= -1;
     g.crosses++;
   }
   g.cross = null;
   g.pound = null;
   g.dribble = 0;
+  p.move = null;
   p.progress = 0;
   p.action = 'dribble';
 }
@@ -151,7 +199,7 @@ function finishCross(g, p) {
 function windup(g, phase, action) {
   const p = player(g);
   if (!g.cross) p.catchEntry = p.action==='catch' ? p.progress : null;
-  p.crossEntry = g.cross ? {hand:p.hand, progress:p.progress} : null;
+  p.crossEntry = g.cross ? {hand:p.hand, progress:p.progress,move:g.cross.move} : null;
   g.from = pickup(g,p);
   p.pickupDelay=g.from.fall;
   if (g.cross) finishCross(g,p);
@@ -169,15 +217,26 @@ export function dunk(g, style) {
   return startDunk(g,style);
 }
 
+// A shot, pass or finish can start as soon as the ball clears the body.
+const protectedSwitch=g=>g.cross?.move==='wrap' || g.cross?.move==='legs';
+
 function startDunk(g,style) {
-  if (!finishes.includes(style) || !canDunk(g,g.owner)) return false;
+  if (!finishes.includes(style) || !canDunk(g,g.owner) || g.cross?.after) return false;
+  if (protectedSwitch(g) || g.cross?.move==='inout') {
+    g.cross.after={type:'dunk',style};
+    return true;
+  }
   windup(g,'gather','dunk');
   prepareDunk(g,player(g),style);
   return true;
 }
 
 export function pass(g, targetId) {
-  if (g.phase !== 'live' || !targets(g).includes(targetId)) return false;
+  if (g.phase !== 'live' || !targets(g).includes(targetId) || g.cross?.after) return false;
+  if (protectedSwitch(g)) {
+    g.cross.after={type:'pass',targetId};
+    return true;
+  }
   windup(g, 'pass', 'pass');
   g.receiver = targetId;
   const p = player(g), turn = bearing(p,player(g,targetId))-p.angle;
@@ -209,7 +268,7 @@ export function pass(g, targetId) {
 // is picking up the dribble. Releasing before the catch cancels it.
 // The shot meter starts only when the receiver has possession.
 export function incoming(g) {
-  return !!g.practice && (g.phase==='pass' || g.phase==='return' && !!g.flight);
+  return !!g.practice && (g.cross?.after?.type==='pass' || g.phase==='pass' || g.phase==='return' && !!g.flight);
 }
 
 export function shoot(g, down) {
@@ -231,8 +290,24 @@ function shootBall(g,down) {
     g.shootOnCatch = down;
     return true;
   }
+  // Charge immediately and hold the release until the catch.
+  if (g.phase==='live' && protectedSwitch(g)) {
+    const plan=g.cross.after;
+    if (down && !plan) {
+      g.cross.after={type:'shot',pressed:g.time};
+      g.meter=0;
+      g.released=false;
+      return true;
+    }
+    if (!down && plan?.type==='shot') {
+      g.released=true;
+      return true;
+    }
+    return false;
+  }
   if (down && g.phase === 'live') {
     windup(g, 'gather', 'shoot');
+    g.chargeStart=g.start;
     g.layup = false;
     // Choose the available finish at the start of the gather. A player's
     // momentum can carry him back across the line before the button comes up.
@@ -299,7 +374,7 @@ function shootBall(g,down) {
       p.action='layup';
       p.layupAt=p.progress;
     }
-    if (g.meter >= .25 && !g.layup) launch(g);
+    if (g.meter >= .25 && !g.layup && g.time-g.start>=.2-1e-9) launch(g);
     return true;
   }
   return false;
@@ -447,6 +522,54 @@ function contain(p,g) {
   p.y = y;
 }
 
+// A box out must be earned on the floor. Turn away from the nearest
+// challenger, get the hips between him and the carom and brace on both
+// feet. Releasing the hold lets the player break for the loose ball.
+function sealRebound(g,p,user,dt) {
+  const f=g.flight;
+  p.boxing=false;
+  p.seal=0;
+  if (g.phase!=='shot' || !f.miss || f.loading || f.elapsed<.19 || p.jump ||
+      p.id===g.owner && f.elapsed<.49 || p.challenge && g.time-p.contestAt<p.challenge.delay+.8) return;
+  const late=f.elapsed-f.duration;
+  const human=g.practice ? p.id===g.owner : p.id===g.match.human;
+  if (human ? !user.box : g.practice) return;
+  // Never tether a player to an old landing spot after a long ricochet.
+  if (late>.53) return;
+  const spot=g.board.spot;
+  const gap=distance(p,spot);
+  let rival, best=Infinity;
+  for (const q of g.players) {
+    if (q===p || g.practice && q.team===p.team) continue;
+    const cost=distance(p,q)+.5*distance(spot,q);
+    if (cost<best) { best=cost; rival=q; }
+  }
+  if (!rival) return;
+  const reach=distance(p,rival) || .01;
+  const inside=distance(rival,spot)-gap;
+  // A CPU already in a sprint keeps chasing the miss. Only a settled
+  // player with an early read has time to reverse pivot into a seal.
+  if (!human && (Math.hypot(p.vx,p.vy)>1.28 || late>-.17 ||
+      reach>1.91 || gap>1.52 || inside<.47)) return;
+  const nx=(p.x-rival.x)/reach, ny=(p.y-rival.y)/reach;
+  // Cut off the lane with short lateral steps. No contact bonus from
+  // behind or while running. The opponent is still free to go around.
+  const behind=nx*Math.sin(p.motion.heading)+ny*Math.cos(p.motion.heading);
+  if (!human && behind<.55) return;
+  const planted=1-ease((Math.hypot(p.vx,p.vy)-.49)/2.51);
+  const line=ease((inside-.08)/.64)*ease((1.91-reach)/.744);
+  p.seal=planted*line*ease((behind-.38)/.51);
+  p.boxing=true;
+  p.breakAt=g.time;
+  const hold=ease((2.84-reach)/1.2)*ease((inside+.23)/.99);
+  const facing=hold>.35 ? Math.atan2(nx,ny) : bearing(p,spot);
+  const side=human ? clamp((user.x || 0)*ny-(user.y || 0)*nx,-1,1) : 0;
+  const x=spot.x-.49*nx+.51*side*ny, y=spot.y-.49*ny-.51*side*nx;
+  const pace=mix(5.43,2.14,ease((1.79-gap)/1.14)*hold);
+  chase(p,x,y,pace,dt,24);
+  return facing;
+}
+
 function pursueBall(g,p,user,dt) {
   const f=g.flight;
   const planted=p.challenge && g.time-p.contestAt<p.challenge.delay+.75;
@@ -456,7 +579,7 @@ function pursueBall(g,p,user,dt) {
   }
   const human=p.id===g.match.human;
   const moving=!!(user.x || user.y);
-  const auto=!human || !moving && (user.guard || distance(p,g.board.spot)<1.36);
+  const auto=!human || !moving && (user.guard || g.time-p.breakAt<.79 || distance(p,g.board.spot)<1.36);
   const {x=0,y=0,sprint}=auto ? chaseMiss(g,p) : user;
   const speed=(sprint ? 6.18 : 4.65)/Math.max(1,Math.hypot(x,y));
   steer(p,x*speed,y*speed,dt,21);
@@ -480,7 +603,10 @@ function move(g, input, dt, user) {
       jumpDunk(p,g.time-g.start,dt);
       continue;
     }
-    if (g.board?.held) {
+    const seal=g.board && (g.match || g.practice) ? sealRebound(g,p,user,dt) : undefined;
+    if (seal!==undefined) {
+      // The box-out step is already steered. Rotate and settle below.
+    } else if (g.board?.held) {
       steer(p,0,0,dt);
     } else if (p===handler && g.phase!=='live' && !movingAfterShot) {
       if (p.jump>0) steer(p,p.vx,p.vy,dt);
@@ -564,6 +690,7 @@ function move(g, input, dt, user) {
       }
       angle=finishAngle(p,angle);
     }
+    if (seal!==undefined) angle=seal;
     if (p === handler && g.cross) {
       angle = g.cross.angle;
     } else if (p === handler && g.phase === 'live') {
@@ -623,20 +750,49 @@ function drive(g,p,input,dt) {
   if (g.cross) {
     const { angle, start, duration } = g.cross;
     const t = clamp((g.time-start)/duration,0,1);
-    // Load the jab before accelerating to the new hand. Keep forward input
-    // even while the outside foot is taking the player's weight.
-    const across=(vx*Math.cos(angle)-vy*Math.sin(angle))*p.hand;
+    // The jab loads the outside foot. In-and-out sells a switch to
+    // the middle then attacks the original hand. A snatch plants the
+    // lead foot and drags the next bounce back into shooting space.
+    const {move,second}=g.cross;
+    const c=Math.cos(angle), s=Math.sin(angle);
+    const across=(vx*c-vy*s)*p.hand;
     const load=-Math.min(0,across)*.637*(1-ease((t-.155)/.236));
-    const push = p.hand*(load+1.22*(1-ease((t-.107)/.125))
-      -5.8*Math.sin(Math.PI*clamp((t-.208)/.792,0,1)));
-    vx = .74*vx + push*Math.cos(angle);
+    const burst=Math.sin(Math.PI*clamp((t-.208)/.792,0,1));
+    let cut=load+1.22*(1-ease((t-.107)/.125))-5.8*burst;
+    let carry=.74, forward=0;
+    if (move==='double') cut=second ? .45-6.44*burst : 1-5.22*burst;
+    if (move==='inout') cut=-1.98*(1-ease((t-.103)/.164))+5.72*burst;
+    if (move==='wrap') {
+      cut=1.6*(1-ease(t/.223))-4.96*burst;
+      forward=1.43*burst;
+      carry=.51;
+    }
+    if (move==='legs') {
+      const exit=ease((t-.496)/.354);
+      cut=-4.95*exit;
+      carry=.04+.86*exit;
+      forward=1.09*exit;
+    }
+    if (move==='snatch') {
+      cut=1.38*(1-ease(t/.245))-3.98*burst;
+      forward=1.83*(1-ease(t/.195))-5.56*burst;
+      carry=.28;
+    }
+    if (move==='hesi') {
+      const go=ease((t-.075)/.39);
+      cut=.47+1.53*burst;
+      forward=1.24*burst;
+      carry=.093+.907*go;
+    }
+    const push=p.hand*cut;
+    vx = carry*vx + push*c + forward*s;
     // A stationary change of hands below the hoop should keep the
     // player facing the basket. Shorten the automatic step toward the
     // baseline as the space runs out. Keep the stick's input intact.
-    const slide=-push*Math.sin(angle);
+    const slide=-push*s+forward*c;
     const room=slide>0 && (g.practice || g.match) ?
       mix(ease((hoop.y-.085-p.y)/.97),1,ease((x*x+y*y)/.21)) : 1;
-    vy = .74*vy + slide*room;
+    vy = carry*vy + slide*room;
     const limit = Math.max(1, Math.hypot(vx,vy)/6.65);
     vx /= limit;
     vy /= limit;
@@ -689,13 +845,32 @@ function handleBall(g,dt) {
     p.tight=mix(p.tight ?? 0,tight,1-Math.exp(-dt*17));
   }
   const {x,y,z}=g.ball;
+  const after=g.cross?.after;
+  if (after?.type==='shot' && !g.released) g.meter=clamp((g.time-after.pressed)/chargeSeconds,0,1);
   if (!g.cross) dribble(g,p,dt);
-  else if (switchHands(g,p,dt)) finishCross(g,p);
+  else if (switchHands(g,p,dt)) {
+    const {again,next}=g.cross;
+    finishCross(g,p);
+    if (!after && again) crossBall(g,'double',true);
+    else if (!after && next) {
+      p.nextCross=g.time;
+      crossBall(g,next);
+    }
+  }
   // A cut can bring a new shoe into an already committed bounce.
   // Limit the horizontal correction, preserving the vertical trajectory.
   limitTravel(g.ball,x,y,13.46*dt);
   // Keep the actual release velocity, including the last step of a turn.
   g.handleVelocity={x:(g.ball.x-x)/dt,y:(g.ball.y-y)/dt,z:(g.ball.z-z)/dt};
+  if (!after || g.cross) return;
+  if (after.type==='pass') pass(g,after.targetId);
+  else if (after.type==='dunk') startDunk(g,after.style);
+  else {
+    const released=g.released;
+    shootBall(g,true);
+    g.chargeStart=after.pressed;
+    if (released) shootBall(g,false);
+  }
 }
 
 // Warm up in place until the first input, with no defensive or clock advance.
@@ -1084,12 +1259,13 @@ function gather(g) {
     }
     return;
   }
-  if (!g.released) g.meter = elapsed>=chargeSeconds-1e-9 ? 1 : elapsed/chargeSeconds;
+  const charge=g.time-g.chargeStart;
+  if (!g.released) g.meter = charge>=chargeSeconds-1e-9 ? 1 : charge/chargeSeconds;
   p.jump = jump(g,p);
   p.progress = .6*clamp(elapsed/releaseTime,0,1);
   gatherBall(g,p,releasePoint(g,p));
   contest(g);
-  if (g.meter === 1 || (g.released && elapsed >= (g.layup ? .34 : .2))) launch(g);
+  if ((g.meter === 1 || g.released) && elapsed >= (g.layup ? .34 : .2)) launch(g);
 }
 
 function resolve(g, f) {
@@ -1373,6 +1549,9 @@ function beginReturn(g,path) {
   g.phase = 'return';
   g.flight = path;
   for (const q of g.players) {
+    delete q.boxing;
+    delete q.seal;
+    delete q.breakAt;
     delete q.contestAt;
     delete q.challenge;
     delete q.headroom;
@@ -1472,7 +1651,7 @@ function tick(g, input, dt) {
   let handlerInput=input;
   if (g.match && g.owner!==g.match.human) {
     handlerInput=attack(g,player(g),hoop);
-    if (handlerInput.cross) crossBall(g);
+    if (handlerInput.cross) crossBall(g,handlerInput.cross);
     if (handlerInput.shoot && !(handlerInput.dunk && startDunk(g,handlerInput.dunk))) shootBall(g,true);
     if (handlerInput.release) shootBall(g,false);
   }
@@ -1495,7 +1674,7 @@ export function step(g, input = {}, dt = 1/120, onStep) {
     tick(g,input,slice);
     for (const p of g.players) p.motion = footwork(p,slice,g);
     clearSteps(g);
-    if (g.shootOnCatch && g.phase==='live') {
+    if (g.shootOnCatch && g.phase==='live' && !g.cross?.after) {
       g.shootOnCatch = false;
       shoot(g,true);
     }

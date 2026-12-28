@@ -85,7 +85,8 @@ function guide(game,role,ready) {
     else if (m.next.free) cue='Next · Free throw '+m.next.free+' of 3';
     else cue=m.next.id===m.human ? 'Your ball next' : name(game,m.next.id)+'’s ball next';
   }
-  else if (chasing) cue='Rebound · Chase the miss';
+  else if (chasing) cue=arena.dataset.box==='sealed' ? 'Sealed · Release to chase' :
+    arena.dataset.box==='boxing' ? 'Get inside · Keep them behind you' : 'Rebound · Chase the miss';
   else if (role==='free') cue=(defend ? owner+' · ' : '')+'Free throw '+m.free+' of 3'+
     (defend ? '' : ' · Release on green');
   else if (game.dunk) cue=game.dunk+' dunk';
@@ -104,14 +105,16 @@ function guide(game,role,ready) {
   const moveKey=get('move-key'), shotKey=get('shot-key');
   set(moveKey.lastChild,chasing ? ' Hold to chase' : defend ? ' Hold to guard' : ' Cross');
   shotKey.hidden=chasing;
+  get('box-key').hidden=!chasing || !arena.dataset.box;
   set(shotKey.lastChild,defend ? ' Hold to contest' : ' Release on green');
-  set(get('pickup-touch'),chasing ? 'Move to the ball or hold Chase' : defend ?
+  set(get('pickup-touch'),chasing ? arena.dataset.box ? 'Hold Box out · Release to chase' : 'Move to the ball or hold Chase' : defend ?
     'Hold Guard to follow · Hold Contest to challenge' : 'Drag to move · Hold Shoot and release on green');
 }
 
 export function matchHud(game,ready,guard) {
   const m=game.match, defend=defending(game);
-  const live=game.phase==='live', gathering=game.phase==='gather' && !game.dunk;
+  const live=game.phase==='live' && !game.cross?.after;
+  const gathering=game.phase==='gather' && !game.dunk || game.cross?.after?.type==='shot';
   const chasing=game.phase==='shot' && !game.flight.made && !game.flight.loading;
   const role=m.next ? 'check' : chasing ? 'rebound' : game.phase==='shot' ? 'flight' :
     m.free ? 'free' : defend ? 'defense' : 'offense';
@@ -127,12 +130,12 @@ export function matchHud(game,ready,guard) {
     row.classList.toggle('on-ball',game.owner===id && !chasing);
     set(row.lastChild,String(m.stats[id].points));
   }
-  const move=chasing ? 'Chase' : defend ? 'Guard' : 'Cross';
+  const move=chasing ? 'Chase' : defend ? 'Guard' : cross.classList.contains('again') ? 'Again' : 'Cross';
   cross.hidden=role==='free' || !live && !chasing && !(gathering && defend);
-  cross.disabled=!defend && !chasing && (!!game.cross || game.time<game.players[0].nextCross);
+  if (defend || chasing) cross.disabled=false;
   if (cross.lastElementChild.textContent!==move) {
     set(cross.lastElementChild,move);
-    const label=move==='Cross' ? 'Crossover' : 'Hold to '+move.toLowerCase();
+    const label=move==='Cross' || move==='Again' ? 'Crossover' : 'Hold to '+move.toLowerCase();
     cross.setAttribute('aria-label',label);
     cross.title=label+' (X)';
   }

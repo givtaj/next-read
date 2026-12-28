@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createGame, step, crossover, shoot, pass, warmup, dunk } from '../public/game.mjs';
 import { finishingTake } from '../art/finishing.mjs';
 import { defenseTake } from '../art/defense.mjs';
+import { moveTake, chapters } from '../public/moves.mjs';
 import { teamworkTake } from '../art/teamwork.mjs';
 import { animate } from '../public/animation.mjs';
 import { cameraView, project, follow } from '../public/camera.mjs';
@@ -37,6 +38,69 @@ function touches(g,side) {
   assert.ok(gap>=.003 && gap<.028, 'finger clearance '+gap);
   assert.ok(distance(at('hand'+side),ball)>.136);
 }
+
+test('the trailing player plants and braces as the rebound lane closes',()=>{
+  let inside=0,touches=0,previous;
+  const support=new Set();
+  for (const {game:g,chapter} of moveTake()) {
+    if (chapters[chapter][0]!=='box') continue;
+    const [rebounder,runner]=g.players;
+    const m=runner.motion;
+    const at=world(animate(rig,g),runner.id);
+    // Bell turns left into the lane. His near hand comes up, stays
+    // short of Cole's ribs, then comes down as Cole breaks away.
+    const hand=at('middle1L');
+    if (previous) assert.ok(distance(hand,previous)<.14,'abrupt brace or release');
+    previous=hand;
+    if (rebounder.seal>.78) {
+      inside++;
+      assert.ok(m.left.contact || m.right.contact,'floating during a box out');
+      if (m.left.contact) support.add('left');
+      if (m.right.contact) support.add('right');
+      const gap=Math.hypot(hand[0]-rebounder.x,hand[1]-rebounder.y);
+      if (gap<.4) {
+        assert.ok(gap>.23 && hand[2]>1 && hand[2]<1.4);
+        touches++;
+      }
+    }
+  }
+  assert.ok(inside>=12 && touches>=8);
+  assert.equal(support.size,2);
+});
+
+test('move guide stays in frame and eases through the wrist roll, hesitation and rebound',()=>{
+  const keys=['handL','handR','head','forearmL','forearmR','calfL','calfR','shoeL','shoeR'];
+  for (const [w,h] of [[1280,720],[320,568]]) {
+    let count=0,last,previous,stats,sawSeal=false,sawClear=false;
+    const marks=[];
+    for (const {game:g,view,mark} of moveTake(w/h)) {
+      if (mark) {
+        assert.equal(count%2,0);
+        marks.push(mark);
+      }
+      const [x,y]=project(cameraView(view,w/h),g.ball,g.ball.z,w,h);
+      assert.ok(x>w*.075 && x<w*.925 && y>h*.053 && y<h*(w<h ? .68 : .79),
+        'Obscured guide ball at '+count);
+      if (w>h) {
+        const at=world(animate(rig,g),7);
+        // The check at the top after a make starts a new possession.
+        if (previous && last===g.players) for (const key of keys) {
+          const limit=key==='head' ? .106 : key.startsWith('shoe') ? .15 : .142;
+          assert.ok(distance(at(key),previous(key))<limit,key+' jumped at '+count);
+        }
+        previous=at;
+        last=g.players;
+      }
+      sawSeal ||= g.players[0].seal>.25;
+      sawClear ||= g.match.clear;
+      stats=g.match.stats[7];
+      count++;
+    }
+    assert.deepEqual(marks,chapters.map(([,name])=>'Moves · '+name));
+    assert.ok(sawSeal && sawClear && count>1500);
+    assert.deepEqual(stats,{points:3,made:2,shots:2,boards:1});
+  }
+});
 
 test('keep the ball in the palm through both dunk paths and step into the landing',()=>{
   const keys=['shoeL','shoeR','calfL','calfR','forearmL','forearmR','handL','handR','head'];

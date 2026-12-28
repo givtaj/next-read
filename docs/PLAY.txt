@@ -5,6 +5,36 @@ Extract the ZIP and open “Next Read.html” in a current desktop browser.
 Everything is in the file. You can play offline. The 3D court uses WebGL 2.
 If 3D is unavailable you can still play on the overhead court.
 
+TRY A COMBINATION
+
+Press P or tap Pause and choose Move guide. Pick the name of a move
+to jump to it. Try half speed or quarter speed, or drag the timeline.
+Back to practice or Back to game returns you to the same possession.
+
+Tap a button or press its key while you have the ball.
+
+  U    Hesi       Pause at the hip, then burst forward.
+  Y    Legs       Step forward and cross under the lead thigh.
+  I    In-out     Fake a switch. Keep the same hand.
+  L    Wrap       Change hands behind your back.
+  O    Snatch     Pull back across your body and create shooting room.
+  X    Cross      Switch hands. Tap twice for a double crossover.
+
+Start with Hesi. When the ball comes up, tap Legs. You can queue one
+different move per bounce. Try Wrap into Snatch, then hold Shoot.
+A pass or shot takes priority. For a switch under the leg or behind
+the back, the meter starts immediately and the hands gather on the catch.
+
+BOX OUT
+
+On a miss, get inside and hold B or Box out. Turn your back to the
+opponent, plant and keep him behind you. When you see Sealed, let go
+and chase the ball. A player can still go around you. If you have a
+clear lane to the ball, go straight for it.
+
+In 3×3 you can work on this after a miss. You always get the ball back.
+B calls a cut, slip or roll when you have the ball.
+
 ONE-ON-ONE
 
 Choose 1×1. Try Cole (#7, blue) against Wynn (#4, red), or choose
@@ -43,6 +73,8 @@ go for the rebound. Clear the arc if the ball changes hands.
 
 PLAY ONLINE
 
+Watch the moves and try them in 3×3
+https://givtaj.github.io/next-read/?mode=3x3&view=moves
 Choose a 1×1 matchup
 https://givtaj.github.io/next-read/?mode=1x1&view=matchup
 Game of 21

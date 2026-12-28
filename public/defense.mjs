@@ -31,11 +31,13 @@ function readJab(g,p,h,style) {
   const c=cos(cross.angle),s=sin(cross.angle);
   const front=x*s+y*c;
   if (d>=2.53 || front<.34 || cos(p.motion.heading-angle(p,h))<.32) return;
-  const side=h.hand, ax=side*c, ay=-side*s;
+  const reverse=cross.move==='inout';
+  const side=reverse ? -h.hand : h.hand, ax=side*c, ay=-side*s;
   const across=x*ax+y*ay;
   const lean=(h.vx+p.vx)*ax+(h.vy+p.vy)*ay;
   const ball=(g.ball.x-h.x)*ax+(g.ball.y-h.y)*ay;
-  const show=ease((ball+.019)/.38)*(.59+.41*clamp(h.motion.loadLeg*side));
+  const show=reverse ? .78*ease((ball+.6)/.364) : cross.move==='hesi' ? .34 :
+    ease((ball+.019)/.38)*(.59+.41*clamp(h.motion.loadLeg*side));
   const balance=.58+.42*ease((lean+1.6)/4.3);
   const leverage=ease((front-.34)/.73)*ease((2.53-d)/.86)*ease((1.13-abs(across))/.66);
   const repeat=.44+.56*ease((g.time-(p.lastBite ?? -4)-.52)/1.07);
@@ -147,7 +149,11 @@ export function guardBall(g,h,hoop,input) {
       // Give a rebounder a path out of the paint, then meet him on
       // the way back in. Manual movement always overrides tracking.
       p.fake=p.pursuit=null;
-      plan.x=p.id===m.primary ? -2.05 : 2.05;
+      // Keep the side each defender is already on. Assigning the
+      // left block by role can make them swap places across the
+      // dribbler's path when all three land under the basket.
+      const side=sign(p.x-h.x) || (p.id===m.primary ? -1 : 1);
+      plan.x=side*max(2.05,side*h.x+1.64);
       plan.y=-1.93;
     } else if (m.primary && p.id!==m.primary && !human) {
       p.fake=p.pursuit=null;
