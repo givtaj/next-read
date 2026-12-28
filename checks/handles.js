@@ -70,8 +70,12 @@ async page=>{
         check(!problem,problem);
       };
       const enter=async mode=>{
+        // File bookmarks differ only by a hash. Start from a fresh
+        // document, just as when the offline file is opened again.
+        if (offline && t.url()!=='about:blank') await t.goto('about:blank');
         await t.goto(url(mode));
         await t.locator('#arena[open][data-state="ready"] #handles').waitFor(limit);
+        check((await read()).mode===mode.split('&')[0],'wrong game');
         check((await read()).court===(map?'map':'3d'),'wrong court');
         await fit();
       };

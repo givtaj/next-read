@@ -38,8 +38,11 @@ async page=>{
         overlay:a.querySelector('#game-overlay').hidden,
       }));
       async function open(path) {
+        // A hash change alone keeps the active possession on file URLs.
+        if (offline && t.url()!=='about:blank') await t.goto('about:blank');
         await t.goto(url(path));
         await t.locator('#arena[open][data-court]').waitFor(limit);
+        check((await scene()).mode===path.split('&')[0],'wrong game');
       }
       async function guideFit() {
         await guide.waitFor(limit);
