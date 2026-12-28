@@ -37,7 +37,7 @@ function readJab(g,p,h,style) {
   const lean=(h.vx+p.vx)*ax+(h.vy+p.vy)*ay;
   const ball=(g.ball.x-h.x)*ax+(g.ball.y-h.y)*ay;
   const show=reverse ? .78*ease((ball+.6)/.364) : cross.move==='hesi' ? .34 :
-    ease((ball+.019)/.38)*(.59+.41*clamp(h.motion.loadLeg*side));
+    ease((ball+.019)/.38)*(.59+.41*clamp((h.motion.show ?? h.motion.loadLeg)*side));
   const balance=.58+.42*ease((lean+1.6)/4.3);
   const leverage=ease((front-.34)/.73)*ease((2.53-d)/.86)*ease((1.13-abs(across))/.66);
   const repeat=.44+.56*ease((g.time-(p.lastBite ?? -4)-.52)/1.07);

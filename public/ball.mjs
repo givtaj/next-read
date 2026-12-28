@@ -44,23 +44,27 @@ const rhythm = {
   22: {rate:1.57, height:1.069, width:.465, lead:.347},
 };
 
-function handling(p,beat) {
-  const {driftX,driftY,loadLeg,push}=p.motion;
+function handling(p,beat,side=p.hand) {
+  const {driftX,driftY,show=0,push}=p.motion;
   const s=Math.sin(p.angle), c=Math.cos(p.angle);
   const drive=clamp((driftX*s+driftY*c)/6.65);
   const lateral=clamp(Math.abs(driftX*c-driftY*s)/4.3);
   const speed=clamp(Math.hypot(driftX,driftY)/6.65);
-  const cut=Math.max(Math.abs(loadLeg),push*.72);
+  const cut=Math.max(Math.abs(show),push*.72);
   const style=rhythm[p.id];
   const tight=p.tight ?? 0;
+  // Protect an outside dribble as the near shoulder passes a defender.
+  // If the ball is on that defender's side, take a shorter bounce.
+  const hip=(p.motion.shield ?? 0)*side;
+  const shield=Math.max(0,-hip),crowd=Math.max(0,hip);
   // Pairs of low pounds followed by a higher hesitation while sizing up.
   // This is a deterministic accent so replays don't need an extra clock.
   const rest=1-speed;
   const accent=rest*[0,-.074,.039,-.026,-.112,.031][beat%6];
   return {
-    height:style.height+accent-.046*drive-.12*lateral-.125*cut-.093*tight,
-    width:style.width-.053*drive+.05*lateral+.065*cut+.31*accent+.043*tight,
-    lead:style.lead+.176*drive-.036*lateral-.023*cut-.36*accent-.123*tight,
+    height:style.height+accent-.046*drive-.12*lateral-.125*cut-.093*tight-.055*shield-.039*crowd,
+    width:style.width-.053*drive+.05*lateral+.065*cut+.31*accent+.043*tight+.046*shield-.034*crowd,
+    lead:style.lead+.176*drive-.036*lateral-.023*cut-.36*accent-.123*tight+.038*shield-.057*crowd,
     rate:style.rate+.53*speed+.19*lateral+.33*cut-1.42*accent+.095*tight,
     drive,cut,speed,lateral,tight,
   };
@@ -284,7 +288,7 @@ function gather(g,p,from,to,age,span) {
   bounceRoom(g,p,g.ball);
 }
 
-export function prepareCross(g,p) {
+export function prepareCross(g,p,linked=false) {
   const from=pickup(g,p);
   const top=handling(p,0);
   // A second consecutive pound stays below the hip on the switch.
@@ -292,7 +296,9 @@ export function prepareCross(g,p) {
   const low=from.fall ? radius : from.z;
   const held=from.stroke?.down && !from.fall && from.z>radius+.001;
   const lift=held ? 0 : clamp((top.height*scaleOf[p.id]-low)*.174,0,.159);
-  const gather=from.fall+(lift>.022 ? lift : 0);
+  // A queued move starts at the last catch. Do not lift the ball back
+  // to the normal dribble pocket just to start another push.
+  const gather=linked ? 0 : from.fall+(lift>.022 ? lift : 0);
   return {from,top,gather,start:g.time+gather,duration:from.fall ? .35 : crossSeconds};
 }
 
@@ -306,7 +312,10 @@ export function switchHands(g,p,dt) {
       // jabbing across. Meet the original pocket on the next push.
       const u=(age-from.fall)/(gather-from.fall);
       const turn=ease((Math.hypot(p.vx,p.vy)-1.5)/2.66);
-      const space=.101*turn*p.hand*Math.sin(Math.PI*u)**2;
+      // After a low catch the thigh is still coming forward as the
+      // split begins. Keep the ball just outside it through the stop.
+      const split=g.cross.linked && move==='legs' ? .032*ease((.962-from.z)/.291) : 0;
+      const space=(.101*turn+split)*p.hand*Math.sin(Math.PI*u)**2;
       g.ball.x+=space*Math.cos(p.angle);
       g.ball.y-=space*Math.sin(p.angle);
     }
@@ -321,9 +330,13 @@ export function switchHands(g,p,dt) {
   const down=t<.48;
   const u=down ? t/.48 : (1-t)/.52;
   const side=down || same ? p.hand : -p.hand;
-  const finish=handling(p,0);
+  const finish=handling(p,0,side);
+  const link=p.motion.link ?? 0;
+  // A low catch after a wrap travels around the outside of the
+  // receiving thigh before the next change of direction.
+  const room=move==='wrap' || move==='legs' ? .054*link : 0;
   const edge=down ? gather ? [side*top.width,top.lead,top.height] : from.local :
-    [side*finish.width,finish.lead,finish.height-.059];
+    [side*(finish.width+room),finish.lead,finish.height-.059-.093*link];
   // Sell the jab outside the knee, pound diagonally past both toes, then
   // let the receiving arm soften and bring the ball back to the hip.
   const blend=down ? u*(.24+.76*u) : u*(1.45-.45*u);

@@ -88,6 +88,7 @@ async page=>{
       for (const [i,name] of names.entries()) {
         await t.locator('#move-list').selectOption(String(i),limit);
         check(await chapter()===name,'wrong chapter '+name);
+        check(t.url().includes('chapter='+name),'missing bookmark for '+name);
         await guideFit();
       }
       if (width===390) {
@@ -139,7 +140,24 @@ async page=>{
         resumed.tally===saved.tally && !resumed.play,'practice changed');
       for (let n=0;n<6;n++) await t.clock.fastForward(116);
       check((await scene()).hand==='left' && !await guide.isVisible(),'did not finish the switch');
-      results.push({width,touch,chapters:names.length,resumed:true});
+      const bookmark=touch ? 'box' : 'double';
+      await open('3x3&view=moves&chapter='+bookmark);
+      await guideFit();
+      check(await chapter()===bookmark && await value()>0,'wrong bookmarked chapter');
+      // Scrub to the close-up where the advice changes, and make sure
+      // the longer tip still fits above the phone controls.
+      const offset=bookmark==='box' ? 192 : 156;
+      await bar.evaluate((el,n)=>{el.value=n;el.dispatchEvent(new Event('input'));},await value()+offset);
+      await guideFit();
+      const tip=await t.locator('#move-note').innerText();
+      check(tip.includes(touch ? 'rebound' : 'shoulder'),'wrong tip for '+bookmark);
+      await tap('#leave-moves');
+      check((await scene()).state==='ready' && !t.url().includes('chapter='),'chapter leaked');
+      if (!touch) {
+        await open('3x3&view=moves&chapter=unknown');
+        check(await chapter()==='hesi' && !t.url().includes('chapter='),'invalid bookmark');
+      }
+      results.push({width,touch,chapters:names.length,resumed:true,bookmark});
     } finally { await context.close(); }
   }
   if (errors.length) throw Error(errors.join(', '));

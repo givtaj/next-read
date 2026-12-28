@@ -9,7 +9,9 @@ TRY A COMBINATION
 
 Press P or tap Pause and choose Move guide. Pick the name of a move
 to jump to it. Try half speed or quarter speed, or drag the timeline.
-Back to practice or Back to game returns you to the same possession.
+Pick Double crossover to see the drive, or Box out for the rebound.
+You can bookmark the chapter you pick. Back to practice or Back to game
+returns you to the same possession.
 
 Tap a button or press its key while you have the ball.
 
@@ -25,12 +27,19 @@ different move per bounce. Try Wrap into Snatch, then hold Shoot.
 A pass or shot takes priority. For a switch under the leg or behind
 the back, the meter starts immediately and the hands gather on the catch.
 
+TURN THE CORNER
+
+Tap Cross twice or press X twice. Start diagonally right with Shift +
+W + D. Let go of D as the ball comes back. On a phone, move the stick
+from up-right to up. Keep the bounce away from the defender. Watch your
+inside shoulder go past his hip.
+
 BOX OUT
 
 On a miss, get inside and hold B or Box out. Turn your back to the
-opponent, plant and keep him behind you. When you see Sealed, let go
-and chase the ball. A player can still go around you. If you have a
-clear lane to the ball, go straight for it.
+opponent, plant and keep him behind you. When you see Sealed, let go.
+Your player can jump automatically for a close miss coming down in front.
+Run after a long bounce. A player can still go around you.
 
 In 3×3 you can work on this after a miss. You always get the ball back.
 B calls a cut, slip or roll when you have the ball.

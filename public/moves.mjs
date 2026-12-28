@@ -52,6 +52,14 @@ function track(g,camera,part,aspect) {
   if (part===8 && g.cross) {
     return close(-.42,3.94,1.05,[x,y+.34,.77],3.52,3.61);
   }
+  if (part===8) {
+    // At the second catch cut to the oncoming drive. Track both hips
+    // as the runner gets his shoulder past the defender.
+    const q=g.players[1];
+    const turn=ease((p.y+7.82)/4.3);
+    return close(2.46+.414*turn,4.14,1.08,
+      [mix(p.x,q.x,.365),mix(p.y,q.y,.305)+.164,.65],3.54,3.54);
+  }
   if (part===9) {
     return close(1.34+.42*ease((g.time-g.start)/1.48),5.47,1.54,[.31,-2.53,1.48],4.86,5.078);
   }

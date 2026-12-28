@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { animate, expression } from '../public/animation.mjs';
-import { createGame, step, warmup, crossover, pass, shoot, callPlay, dunk } from '../public/game.mjs';
+import { createGame, step, warmup, crossover, handles, pass, shoot, callPlay, dunk } from '../public/game.mjs';
 import { moveTake } from '../public/moves.mjs';
 import { dunkTake } from '../art/dunks.mjs';
 import { duelTake, twentyOneTake } from '../art/pickup.mjs';
@@ -191,7 +191,7 @@ function measure(p,g,palette) {
 let frame=0,deepest=0,playerPairs=0;
 const shooters=new Set(),handlers=new Set();
 const releases=[];
-function inspect(g) {
+function inspect(g,receiving=false) {
   const palette=animate(rig,g);
   if (g.practice || g.match) {
     assert.equal(g.clock,null);
@@ -209,6 +209,16 @@ function inspect(g) {
       assert.ok(gap<.009,`lost grip during ${g.dunk}, frame ${frame}`);
       const radial=Math.hypot(g.ball.x,g.ball.y+1.66);
       assert.ok(Math.hypot(radial-.233,g.ball.z-3.05)>.018+radius,'ball inside rim');
+    }
+    if (receiving && p.id===g.owner) {
+      const key=Object.keys(rig.players[p.id]).find(k=>rig.players[p.id][k]===bone);
+      assert.equal(key,'hand'+(p.hand>0 ? 'R' : 'L'),'wrong hand, frame '+frame);
+      assert.ok(gap<.003,'lost ball on the switch, frame '+frame);
+    }
+    if (p.spring && g.phase==='return' && g.board.id===p.id && g.board.start===g.time) {
+      assert.ok(gap<.018,'high rebound out of reach, frame '+frame);
+      const key=Object.keys(rig.players[p.id]).find(k=>rig.players[p.id][k]===bone);
+      assert.match(key,/^(hand|thumb|index|middle|ring|pinky)/);
     }
     if (release && p.id===g.owner) {
       const key=Object.keys(rig.players[p.id]).find(k=>rig.players[p.id][k]===bone);
@@ -352,6 +362,66 @@ function pickupDunks() {
 
 // Try every hand change against a live defender with all six rigs.
 // Follow the movement into a pull-up or a box out and the loose ball.
+// Follow each pair of dribbles through the first steps of the drive.
+// Change the approach, the starting hand, and how much traffic is in
+// the lane. The second input goes in on the first rising bounce.
+if (process.argv[2]==='chains') {
+  const moves=['cross','double','hesi','inout','wrap','snatch','legs'];
+  assert.deepEqual(new Set(moves),new Set(handles));
+  let sequences=0,catches=0,plants=0,unsupported=0;
+  const entries=[
+    {wait:.08},
+    {wait:.24,x:.36,y:1},
+    {wait:.347,x:-.33,y:.75,left:true},
+    {wait:.43,x:1,y:.3},
+    {wait:.207,x:.5,y:.65,left:true,team:true},
+    {wait:.679,x:-.2,y:.72,left:true},
+    {wait:.516,x:-.5,y:.78,team:true},
+  ];
+  for (const [k,{x,y,wait,left,team}] of entries.entries()) {
+    for (const [a,first] of moves.entries()) for (const [b,next] of moves.entries()) {
+      if (first===next || next==='double' && first!=='cross') continue;
+      const duel=[tide[(a+b+k)%3],flare[(b+k)%3]];
+      const g=createGame('strong',team ? {mode:'3x3'} : {mode:'1x1',duel});
+      const p=g.players[0];
+      if (left) {
+        assert.ok(crossover(g));
+        step(g,{},.7);
+      }
+      step(g,x ? {x,y,sprint:true} : {},wait);
+      assert.ok(crossover(g,first));
+      let queued=false,linked=false,drive=0;
+      for (let i=0;i<364 && drive<37;i++) {
+        if (!queued && p.progress>.5) queued=crossover(g,next);
+        const side=p.hand*(p.move==='inout' ? 1 : -1);
+        const across=g.cross ? Math.abs(x || 0)*side : -.29*Math.sign(p.x);
+        const before=g.cross;
+        step(g,g.cross && !x ? {} : {x:across,y:1,sprint:true});
+        const caught=before!==g.cross;
+        if (caught) catches++;
+        inspect(g,caught);
+        if (!g.cross) drive++;
+        if (g.cross?.linked && g.cross.move===next) linked=true;
+        const {left,right,loadLeg}=p.motion;
+        if (g.cross && Math.abs(loadLeg)>.45) {
+          plants++;
+          const shoe=loadLeg<0 ? left : right;
+          if (!shoe.contact && (shoe.age>0 || shoe.lift>0)) unsupported++;
+        }
+      }
+      assert.ok(queued && linked && drive===37,first+' to '+next);
+      sequences++;
+    }
+    console.log('Checked approach',k+1,'through frame',frame);
+  }
+  assert.equal(sequences,259);
+  assert.equal(catches,560);
+  assert.ok(plants>1000);
+  assert.equal(unsupported,0,'pushing off an airborne shoe');
+  console.log('PASS',{frames:frame,playerPairs,deepest,sequences,catches,plants,unsupported});
+  process.exit(0);
+}
+
 if (process.argv[2]==='handles') {
   let seals=0;
   for (const {game} of moveTake()) inspect(game);

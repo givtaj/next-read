@@ -603,29 +603,35 @@ export function setupPlay(viewer) {
     }
   }
   // Watching from Pause or a direct link never steps the live game.
-  const lesson=setupGuide(drawCourt,audio,leaveGuide);
-  function openGuide() {
+  const lesson=setupGuide(drawCourt,audio,leaveGuide,chapter=>{
+    // Keep an explicit chapter selection bookmarkable. Normal playback
+    // and scrubbing should not keep changing the browser address.
+    const url=route();
+    url.searchParams.set('view','moves');
+    if (chapter) url.searchParams.set('chapter',chapter);
+    else url.searchParams.delete('chapter');
+    navigate(url);
+  });
+  function openGuide(chapter) {
     if (!['ready','paused'].includes(state())) return;
     if (state()==='ready') beforePause='ready';
     cancelAnimationFrame(frame);
     audio.stop();
     setState('moves');
     byId('game-overlay').hidden=true;
-    const url=route();
-    url.searchParams.set('view','moves');
-    navigate(url);
-    lesson.open(practice,!reducedMotion.matches);
+    lesson.open(practice,!reducedMotion.matches,chapter);
   }
   function leaveGuide() {
     lesson.close();
     byId('game-overlay').hidden=false;
     const url=route();
     url.searchParams.delete('view');
+    url.searchParams.delete('chapter');
     navigate(url);
     setState('paused');
     pause();
   }
-  byId('open-moves').onclick=openGuide;
+  byId('open-moves').onclick=()=>openGuide();
 
   let rosterReturn;
   function rosterUrl(visible) {
@@ -749,6 +755,8 @@ export function setupPlay(viewer) {
     returnUrl = route();
     writeDuel(returnUrl,null);
     const view=returnUrl.searchParams.get('view');
+    const chapter=returnUrl.searchParams.get('chapter');
+    returnUrl.searchParams.delete('chapter');
     const inspect=view==='players';
     const id=Number(returnUrl.searchParams.get('finisher'));
     returnUrl.searchParams.delete('finisher');
@@ -759,7 +767,7 @@ export function setupPlay(viewer) {
     viewer.enter();
     startRun(mode,inspect,mode==='3x3' && [7,11,22].includes(id) ? id : null);
     if (view==='matchup' && mode==='1x1') chooseDuel();
-    if (view==='moves') openGuide();
+    if (view==='moves') openGuide(chapter);
     byId('opening').hidden = true;
   }
   function restoreBoard() {

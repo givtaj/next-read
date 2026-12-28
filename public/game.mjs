@@ -140,13 +140,13 @@ export function crossover(g,move='cross') {
   return true;
 }
 
-function crossBall(g,move='cross',second=false) {
+function crossBall(g,move='cross',second=false,linked=second) {
   const p = player(g);
   if (g.phase!=='live' || g.cross || !second && g.time<p.nextCross) return false;
   const angle = bearing(p,hoop);
   p.catchEntry = p.action==='catch' ? p.progress : null;
   const same=move==='inout' || move==='hesi';
-  const plan=prepareCross(g,p);
+  const plan=prepareCross(g,p,linked);
   if (move==='double') plan.duration=second ? .344 : .334;
   if (move==='hesi') {
     // Let the rising bounce hang high outside the hip before punching it down.
@@ -174,9 +174,10 @@ function crossBall(g,move='cross',second=false) {
   }
   if (move==='inout') plan.duration=.394;
   if (move==='snatch') plan.duration=.423;
-  g.cross = {angle,...plan,move,same,again:move==='double' && !second,second};
+  g.cross = {angle,...plan,move,same,again:move==='double' && !second,second,linked};
   p.move=move;
   p.moveAt=g.time;
+  p.moveStart=plan.start;
   p.progress = 0;
   p.action = 'cross';
   p.nextCross = move==='cross' ? g.time+.66 : plan.start+plan.duration+(same ? .065 : .105);
@@ -527,6 +528,7 @@ function contain(p,g) {
 // feet. Releasing the hold lets the player break for the loose ball.
 function sealRebound(g,p,user,dt) {
   const f=g.flight;
+  const wasBoxing=p.boxing;
   p.boxing=false;
   p.seal=0;
   if (g.phase!=='shot' || !f.miss || f.loading || f.elapsed<.19 || p.jump ||
@@ -558,7 +560,15 @@ function sealRebound(g,p,user,dt) {
   if (!human && behind<.55) return;
   const planted=1-ease((Math.hypot(p.vx,p.vy)-.49)/2.51);
   const line=ease((inside-.08)/.64)*ease((1.91-reach)/.744);
-  p.seal=planted*line*ease((behind-.38)/.51);
+  const base=p.motion.left.contact || p.motion.right.contact;
+  p.seal=base ? planted*line*ease((behind-.38)/.51) : 0;
+  // Find the runner over one shoulder. Keep that side through the
+  // reverse pivot, even when he is directly behind the hips.
+  if (!wasBoxing || p.boxMark!==rival.id) {
+    p.boxMark=rival.id;
+    p.boxSide=Math.sign(ny*Math.sin(p.motion.heading)-nx*Math.cos(p.motion.heading)) || p.hand;
+  }
+  if (p.seal>.32) p.sealAt=g.time;
   p.boxing=true;
   p.breakAt=g.time;
   const hold=ease((2.84-reach)/1.2)*ease((inside+.23)/.99);
@@ -606,6 +616,10 @@ function move(g, input, dt, user) {
     const seal=g.board && (g.match || g.practice) ? sealRebound(g,p,user,dt) : undefined;
     if (seal!==undefined) {
       // The box-out step is already steered. Rotate and settle below.
+    } else if (p.spring) {
+      // Carry takeoff momentum through the catch. Steering resumes
+      // when the feet touch down.
+      steer(p,p.vx,p.vy,dt);
     } else if (g.board?.held) {
       steer(p,0,0,dt);
     } else if (p===handler && g.phase!=='live' && !movingAfterShot) {
@@ -691,6 +705,7 @@ function move(g, input, dt, user) {
       angle=finishAngle(p,angle);
     }
     if (seal!==undefined) angle=seal;
+    if (p.spring) angle=p.spring.angle;
     if (p === handler && g.cross) {
       angle = g.cross.angle;
     } else if (p === handler && g.phase === 'live') {
@@ -793,6 +808,18 @@ function drive(g,p,input,dt) {
     const room=slide>0 && (g.practice || g.match) ?
       mix(ease((hoop.y-.085-p.y)/.97),1,ease((x*x+y*y)/.21)) : 1;
     vy = carry*vy + slide*room;
+    // A buffered counter needs room to turn. Brake only the momentum
+    // going into the next plant. A straight drive keeps its speed.
+    const counter=g.cross.again ? 'double' : g.cross.next;
+    if (counter && !g.cross.after) {
+      const side=p.hand*(g.cross.same ? 1 : -1)*(counter==='inout' ? -1 : 1);
+      const weight=p.motion.link ?? 0;
+      const drag=side*Math.max(0,side*(vx*c-vy*s))*.57*weight;
+      const stop=counter==='snatch' || counter==='legs' || counter==='hesi' ?
+        Math.max(0,vx*s+vy*c)*.43*weight : 0;
+      vx-=drag*c+stop*s;
+      vy+=drag*s-stop*c;
+    }
     const limit = Math.max(1, Math.hypot(vx,vy)/6.65);
     vx /= limit;
     vy /= limit;
@@ -854,7 +881,7 @@ function handleBall(g,dt) {
     if (!after && again) crossBall(g,'double',true);
     else if (!after && next) {
       p.nextCross=g.time;
-      crossBall(g,next);
+      crossBall(g,next,false,true);
     }
   }
   // A cut can bring a new shoe into an already committed bounce.
@@ -1422,6 +1449,52 @@ function secure(g,p,f) {
   p.progress=g.board.follow ?? 0;
 }
 
+// After a real seal, read the descending carom. A settled player can
+// spring off the floor to meet a high rebound. Keep the normal pursuit
+// for a long miss and let the existing race decide who wins the ball.
+function reboundJump(g,p) {
+  const b=g.ball,f=g.flight;
+  if (!p.spring) {
+    if (p.sealAt===undefined || g.time-p.sealAt>.318 || p.boxing || p.jump ||
+        g.phase!=='shot' || !g.result || !f.miss || f.vz>=-1.6 || b.z<2.66 || b.z>3.076 ||
+        !p.motion.left.contact && !p.motion.right.contact || Math.hypot(p.vx,p.vy)>1.51) return;
+    const time=(Math.sqrt(f.vz*f.vz+2*gravity*(b.z-2.31))+f.vz)/gravity;
+    const x=b.x+(f.vx-p.vx)*time-p.x, y=b.y+(f.vy-p.vy)*time-p.y;
+    const reach=Math.hypot(x,y);
+    const spot={x:b.x+f.vx*time,y:b.y+f.vy*time};
+    // Only jump for a catch we can square up to. A ball behind
+    // the shoulder needs a pivot on the ground, not a blind leap.
+    const facing=x*Math.sin(p.motion.heading)+y*Math.cos(p.motion.heading);
+    if (facing<-.015 || reach>.618 || distance(p,b)>.803 || g.players.some(q=>
+      q!==p && distance(q,spot)<reach+.184)) return;
+    const angle=reach>.112 ? Math.atan2(x,y) : p.angle;
+    p.spring={start:g.time,duration:clamp(time+.19,.284,.381),angle};
+  }
+  const {start,duration}=p.spring;
+  const age=g.time-start;
+  if (age>=duration || !g.board) {
+    p.jump=0;
+    delete p.spring;
+    return;
+  }
+  p.jump=elevation(age,0,duration);
+  if (g.phase==='shot' || g.board.id===p.id) {
+    const reach=ease(age/(duration*.438));
+    p.progress=Math.max(p.action==='rebound' ? p.progress : 0,reach);
+    p.action='rebound';
+  }
+}
+
+// Full reach depends on both elevation and the amount the player has
+// to extend forward. Leave a late jumper time to get his hands up.
+function catchHeight(g,p,standing) {
+  if (!p.spring) return standing;
+  const {start,duration}=p.spring;
+  const rise=elevation(g.time,start,duration);
+  const reach=2.139*scaleOf[p.id]+rise-.173*ease((distance(p,g.ball)-.341)/.33);
+  return g.time-start<duration*.405 ? 0 : Math.min(standing,reach);
+}
+
 function liveRebound(g,f) {
   const ball=g.ball,elapsed=f.elapsed-f.duration;
   keepOnCourt(ball,f);
@@ -1429,7 +1502,7 @@ function liveRebound(g,f) {
   // runner arrives at the same distance. Never award it out of reach.
   const cost=p=>distance(p,ball)+.245*ease(Math.hypot(p.vx,p.vy)/4);
   const reach=elapsed>1.17 ? .84 : .714;
-  const near=g.players.filter(p=>!p.jump && distance(p,ball)<(ball.z>2.31 ? .96 : reach))
+  const near=g.players.filter(p=>(!p.jump || p.spring) && distance(p,ball)<(ball.z>2.31 ? .96 : reach))
     .sort((a,b)=>cost(a)-cost(b))[0];
   if (!near) return;
   if (g.board.id!==near.id) {
@@ -1441,7 +1514,7 @@ function liveRebound(g,f) {
     near.action='rebound';
     near.progress=g.board.follow=ease((2.8-ball.z)/1.16)*ease((.96-gap)/.41);
   }
-  if (ball.z>2.31 || (f.vz>0 && elapsed<.83)) return;
+  if (ball.z>catchHeight(g,near,2.31) || (f.vz>0 && elapsed<.83)) return;
   takeBall(g,near.id,true);
   secure(g,near,f);
 }
@@ -1454,7 +1527,10 @@ function rebound(g,f,dt) {
   const shooter = player(g);
   const selfReach=Math.max(elapsed>1.06 ? .658 : 0,catchRange(shooter,ball));
   const loose=elapsed>.29 && (ball.z>.31 || Math.abs(f.vz)<.84);
-  if (ball.z<=2.46 && (f.vz<0 || loose) && distance(shooter,ball)<selfReach) {
+  // A leaping shooter closes both hands at full extension. Let the
+  // ball come within that reach before starting the tuck to the chest.
+  const catchAt=catchHeight(g,shooter,2.46);
+  if (ball.z<=catchAt && (f.vz<0 || loose) && distance(shooter,ball)<selfReach) {
     secure(g,shooter,f);
     return;
   }
@@ -1501,7 +1577,8 @@ function gatherOwnRebound(g,p,f) {
   // On a running pickup the hands also have to get in front of the
   // next stride. Accelerate the low carom as both hands close on it.
   const carry=u+(1-u)*ease((u-.24)/.545);
-  const grip=mix(carry,ease(u/.565),early);
+  const overHead=p.spring ? ease((.522-f.pickup.gap)/.332) : 0;
+  const grip=mix(carry,ease(u/(.565-.257*overHead)),early);
   ball.x=mix(f.from.x,f.to.x,grip);
   ball.y=mix(f.from.y,f.to.y,grip);
   const low=ease((1.91-f.from.z)/.44);
@@ -1550,6 +1627,9 @@ function beginReturn(g,path) {
   g.flight = path;
   for (const q of g.players) {
     delete q.boxing;
+    delete q.boxMark;
+    delete q.boxSide;
+    delete q.sealAt;
     delete q.seal;
     delete q.breakAt;
     delete q.contestAt;
@@ -1672,7 +1752,10 @@ export function step(g, input = {}, dt = 1/120, onStep) {
   while (dt > 1e-9 && g.phase !== 'over') {
     const slice = Math.min(1/120, dt);
     tick(g,input,slice);
-    for (const p of g.players) p.motion = footwork(p,slice,g);
+    for (const p of g.players) {
+      if (p.spring || p.sealAt!==undefined) reboundJump(g,p);
+      p.motion = footwork(p,slice,g);
+    }
     clearSteps(g);
     if (g.shootOnCatch && g.phase==='live' && !g.cross?.after) {
       g.shootOnCatch = false;

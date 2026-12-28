@@ -39,6 +39,132 @@ function touches(g,side) {
   assert.ok(distance(at('hand'+side),ball)>.136);
 }
 
+test('a queued counter catches lower, loads the support foot and keeps one bounce per move',()=>{
+  const drive={x:-.55,y:1,sprint:true};
+  for (const [first,next] of [['cross','double'],['cross','inout'],['hesi','snatch'],
+    ['legs','cross'],['inout','cross'],['wrap','inout'],['cross','legs']]) {
+    const g=createGame('strong',{mode:'3x3'});
+    const p=g.players[0];
+    step(g,drive,.324);
+    assert.ok(crossover(g,first));
+    step(g,drive,g.cross.gather+.54*g.cross.duration);
+    const single=structuredClone(g);
+    const start=g.cross;
+    assert.ok(crossover(g,next));
+    for (let i=0;i<60 && g.cross===start;i++) {
+      step(g,drive);
+      step(single,drive);
+    }
+    assert.equal(single.cross,null);
+    assert.equal(g.cross?.move,next);
+    assert.equal(g.bounces,single.bounces);
+    const catchAt=world(animate(rig,g),p.id);
+    const normal=world(animate(rig,single),p.id);
+    // Compare the same input up to the rising bounce. A snatch also
+    // has to arrest the drive before the retreat dribble starts.
+    assert.ok(g.ball.z<single.ball.z-.026);
+    assert.ok(catchAt('pelvis')[2]<normal('pelvis')[2]-.018);
+    if (next==='snatch') assert.ok(p.vy<single.players[0].vy-1);
+    if (next!=='legs') assert.equal(g.cross.gather,0);
+
+    let presses=0,previous=catchAt;
+    for (let i=0;i<110 && g.cross;i++) {
+      step(g,drive);
+      const at=world(animate(rig,g),p.id);
+      for (const key of ['handL','handR','shoeL','shoeR','head']) {
+        assert.ok(distance(at(key),previous(key))<.15,first+' to '+next+' jumped at '+key);
+      }
+      const {loadLeg,left,right}=p.motion;
+      if (Math.abs(loadLeg)>.56) {
+        const shoe=loadLeg<0 ? left : right;
+        // The first sample of a swing still has the old planted pose.
+        assert.ok(shoe.contact || shoe.age===0);
+        assert.equal(shoe.lift,0,'pushing off thin air');
+        presses++;
+      }
+      previous=at;
+    }
+    assert.ok(presses>=2);
+    assert.equal(g.cross,null);
+    assert.equal(g.bounces,single.bounces+1);
+    assert.equal(g.clock,null);
+  }
+});
+
+test('the driver shields with his inside shoulder while the beaten guard tucks his arm',()=>{
+  const g=createGame('strong',{mode:'3x3'});
+  const [runner,,,guard]=g.players;
+  let lead=0,trail=0;
+  step(g,{y:1,sprint:true},1.34,()=>{
+    if (runner.motion.shield>-.94) return;
+    const palette=animate(rig,g);
+    const p=world(palette,runner.id),q=world(palette,guard.id);
+    assert.ok(g.ball.x-runner.x>.37,'ball exposed on the inside');
+    assert.ok(distance(p('handL'),p('armL'))<.41,'extended forearm on a drive');
+    if (guard.y>runner.y+.1 && p('armL')[2]+.03<p('armR')[2]) lead++;
+    if (guard.y<runner.y && guard.motion.chase>.73) {
+      assert.ok(distance(q('handR'),q('armR'))<.4,'guard reaches through the runner');
+      trail++;
+    }
+  });
+  assert.ok(lead>12 && trail>10,'expected a shoulder lead followed by a pursuit run');
+});
+
+test('a two-hand rebound off a planted seal can go straight into another practice shot',()=>{
+  for (const [id,x] of [[7,0],[11,.38],[22,-.38]]) {
+    const g=createGame('strong',{mode:'3x3'});
+    const {players,practice,ball}=g;
+    const p=players.find(q=>q.id===id);
+    if (g.owner!==id) {
+      assert.ok(pass(g,id));
+      for (let i=0;i<360 && g.phase!=='live';i++) step(g);
+    }
+    assert.ok(crossover(g,'inout'));
+    step(g,{x,y:1,sprint:true},.6);
+    assert.ok(shoot(g,true));
+    step(g,{},.287);
+    assert.ok(shoot(g,false));
+
+    let braced=false,caught=false;
+    for (let i=0;i<480 && g.phase!=='gather';i++) {
+      step(g,{box:true});
+      const {left,right}=p.motion;
+      if (p.seal>.4 && left.contact && right.contact &&
+          Math.hypot(left.x-right.x,left.y-right.y)>.58) braced=true;
+      if (g.phase==='return' && !caught) {
+        assert.ok(braced && p.jump>.08);
+        assert.equal(g.board.id,id);
+        const at=world(animate(rig,g),id);
+        assert.ok(ball.z>at('head')[2]+.3);
+        for (const side of ['L','R']) {
+          const gap=distance(at('middle1'+side),point(ball));
+          assert.ok(gap>.121 && gap<.17,'fingers lost the high catch');
+          assert.ok(at('shoe'+side)[2]>.14);
+        }
+        caught=true;
+        assert.ok(shoot(g,true));
+      }
+      assert.equal(g.clock,null);
+      assert.equal(g.players,players);
+      assert.equal(g.ball,ball);
+      assert.equal(g.practice,practice);
+    }
+    assert.ok(caught);
+    assert.equal(g.phase,'gather');
+    assert.equal(p.jump,0);
+    assert.ok(!p.spring && !p.boxing && !p.sealAt);
+    assert.equal(g.owner,id);
+    assert.equal(practice.shots,1);
+    step(g,{},.496);
+    assert.ok(shoot(g,false));
+    for (let i=0;i<780 && g.phase!=='live';i++) step(g);
+    assert.equal(g.phase,'live');
+    assert.equal(g.owner,id);
+    assert.equal(practice.shots,2);
+    assert.equal(g.clock,null);
+  }
+});
+
 test('the trailing player plants and braces as the rebound lane closes',()=>{
   let inside=0,touches=0,previous;
   const support=new Set();

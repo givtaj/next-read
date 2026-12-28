@@ -30,11 +30,14 @@ function instruction(i,g,touch) {
   if (id==='snatch' && g.phase!=='live') return [touch?'Shoot':'Space','Hold to gather. Release in the green zone.'];
   if (id==='guard' && g.phase==='gather') return [touch?'Contest':'Space','Get close and raise a hand as he brings the ball up.'];
   if (id==='box' && g.players[0].seal>.25) return [touch?'Box out':'B','Sealed. Let go to chase the ball.'];
-  if (id==='box' && g.result && !g.players[0].boxing) return [touch?'Release':'Release B','Break for the ball while Bell is behind you.'];
+  if (id==='box' && g.result && !g.players[0].boxing) return [touch?'Release':'Release B','Your player jumps for a close rebound. Chase long misses.'];
+  if (id==='double' && Math.abs(g.players[0].motion.shield)>.35) {
+    return [touch?'Stick ↑':'Shift + W','Get your shoulder past Bell. Keep the ball outside.'];
+  }
   return [touch ? id==='box' ? 'Hold' : id==='windmill' ? 'Tap' : button : key,hint];
 }
 
-export function setupGuide(draw,audio,exit) {
+export function setupGuide(draw,audio,exit,select) {
   const guide=get('move-guide'),list=get('move-list'),bar=get('move-scrub');
   const next=get('move-next'),previous=get('move-prev'),toggle=get('move-toggle');
   const speed=get('move-speed'),back=get('leave-moves'),rail=get('move-sections');
@@ -111,6 +114,7 @@ export function setupGuide(draw,audio,exit) {
   function jump(index) {
     if (film.starts[index]===undefined) return;
     audio.unlock();
+    select(chapters[index][0]);
     seek(film.starts[index],true);
   }
   function togglePlay() {
@@ -134,13 +138,15 @@ export function setupGuide(draw,audio,exit) {
     if (document.hidden && !guide.hidden && playing) seek(position,false);
   });
   return {
-    open(practice,autoplay) {
+    open(practice,autoplay,start) {
       guide.hidden=false;
       set(back,practice ? 'Back to practice' : 'Back to game');
       position=0;
       chapter=-1;
       paint();
-      seek(0,autoplay);
+      const i=chapters.findIndex(([id])=>id===start);
+      select(chapters[i]?.[0]);
+      seek(film?.starts[i] ?? 0,autoplay);
       toggle.focus({preventScroll:true});
     },
     close() {
