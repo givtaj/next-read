@@ -15,10 +15,10 @@ const styles={
 
 // Pose copies of the six game rigs once, without changing a live match.
 // The overhead version uses the jersey numbers without requiring WebGL.
-function portraits(viewer,players) {
+export function portraits(viewer,players,prefix='card-') {
   if (!viewer.available()) return;
   for (const p of players) {
-    const canvas=get('card-'+p.id);
+    const canvas=get(prefix+p.id);
     if (!canvas.hidden) continue;
     const ctx=canvas.getContext('2d');
     if (!ctx) continue;

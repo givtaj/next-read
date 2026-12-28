@@ -1,6 +1,9 @@
 node_modules/
 output/
 .playwright-cli/
+.wrangler/
+.dev.vars
+.dev.vars.*
 .DS_Store
 .env
 .env.*

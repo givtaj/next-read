@@ -147,6 +147,7 @@ uniform vec3 soles[12];
 uniform vec3 ball;
 uniform int handler;
 uniform bool goldKit;
+uniform bool violetKit;
 out vec4 color;
 float shadowAt() {
   if (any(greaterThan(abs(shadow-.5),vec3(.499)))) return 1.;
@@ -275,6 +276,10 @@ void main() {
       bool gold = goldKit && features.w==15.;
       if(gold && tint.r>tint.g*3. && tint.r>tint.b*2.) {
         tint = tint.r<.22 ? vec3(.009,.025,.075) : vec3(1.,.559,.019)*min(1.,tint.r*1.86);
+      }
+      // In a four-way game Ellis needs a different colour from Cole.
+      if(violetKit && features.w==22. && tint.b>tint.r*2. && tint.b>tint.g*1.6) {
+        tint = vec3(.56,.069,.94)*min(1.,tint.b*1.35);
       }
       if(matId==12) {
         vec4 logo = texture(jerseyMap,st);
@@ -524,7 +529,7 @@ export function createRenderer(gl,data,positions,rig,heads,transfers) {
   const uniforms = new Map();
   for (const pass of [depthPass, skyPass, scene, post]) {
     const names = ['eye','forward','up','right','span','resolution','mirror','joints[0]',
-      'ball','hoopMotion','positions[0]','soles[0]','handler','goldKit','depthMap','image','focus','face','skinMap','jerseyMap','features'];
+      'ball','hoopMotion','positions[0]','soles[0]','handler','goldKit','violetKit','depthMap','image','focus','face','skinMap','jerseyMap','features'];
     uniforms.set(pass, Object.fromEntries(names.map(name => [name,gl.getUniformLocation(pass,name)])));
   }
   // A real position attribute on the full-screen triangle keeps desktop
@@ -639,6 +644,7 @@ export function createRenderer(gl,data,positions,rig,heads,transfers) {
     });
     gl.uniform3fv(u['soles[0]'], soles);
     const controlled=game?.match?.human ?? game?.owner;
+    gl.uniform1i(u.violetKit,game?.players.some(p=>p.violet) ? 1 : 0);
     gl.uniform1i(u.goldKit,game?.players.some(p=>p.gold) ? 1 : 0);
     gl.uniform1i(u.handler, lens.focus || lens.clean ? -1 : game ? game.players.findIndex(p=>p.id===controlled) : 0);
     gl.uniform1f(u.focus, lens.focus ?? 0);

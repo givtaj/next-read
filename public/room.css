@@ -1,0 +1,208 @@
+/* Sharing a run is an explicit choice. Keep the entrance out of the way
+   as soon as the first player moves, just like the other shortcuts. */
+#ready-tools #quick-friends {
+  order:-2;
+  background:var(--mint);
+  color:#071827;
+  font-weight:800;
+  box-shadow:0 3px 14px #06102447;
+  white-space:nowrap;
+}
+#ready-tools #quick-friends:hover { background:#afffea; }
+#ready-tools #quick-friends svg { color:inherit; }
+#invite-friend { color:var(--mint); font-weight:800; }
+.switch-game:has(#invite-friend:not([hidden])) {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:0 4px;
+}
+#invite-friend:not([hidden]) { grid-column:1/-1; }
+#room-live {
+  position:absolute;
+  top:max(78px,calc(env(safe-area-inset-top) + 60px));
+  left:var(--gutter);
+  padding:7px 10px;
+  background:var(--glass);
+  border-radius:8px;
+  color:var(--mint);
+  font-size:12px;
+  font-weight:770;
+}
+#room-live::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin-right:6px; background:currentColor; }
+#room-live[data-slow] { color:#ffd58b; }
+#net-delay { padding-left:6px; color:#d5e0f6; font-weight:500; }
+
+#friends {
+  max-width:none;
+  width:min(566px,94vw);
+  max-height:94dvh;
+  overflow:auto;
+  padding:0;
+  margin:auto;
+  color:white;
+  background:radial-gradient(ellipse at 2% 5%,#1c3964a6,transparent 58%),
+    radial-gradient(ellipse at 95% 17%,#5d264765,transparent 55%),#0a1325;
+  border:1px solid #ffffff30;
+  border-radius:23px;
+  box-shadow:0 24px 80px #01061399;
+  overscroll-behavior:contain;
+  touch-action:pan-y;
+  scrollbar-width:thin;
+}
+#friends::backdrop { background:#00091cc2; backdrop-filter:blur(8px); }
+.room-sheet { padding:18px 26px 26px; }
+.room-head, .room-head span, .room-controls, .room-copy, #room-choices, #room-lineup { display:flex; align-items:center; gap:9px; }
+.room-head { justify-content:space-between; min-height:36px; }
+.room-head span { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.14em; color:#c6d6ef; }
+.room-head i { width:7px; height:7px; border-radius:10px; background:var(--mint); margin-left:6px; }
+#friends button {
+  justify-content:center;
+  font-weight:720;
+  border-radius:11px;
+  background:#ffffff0b;
+  box-shadow:inset 0 0 0 1px #ffffff2e;
+  line-height:1.15;
+  touch-action:manipulation;
+  min-height:42px;
+}
+#friends button:hover:enabled { filter:brightness(1.14); box-shadow:inset 0 0 0 1px #ffffff8a; }
+#friends button:focus-visible { outline:2px solid #ecf8ff; outline-offset:3px; }
+#friends button:disabled { opacity:.64; cursor:default; }
+#friends button svg { width:19px; height:19px; }
+#friends #room-close { min-height:36px; width:36px; border-radius:50%; }
+#friends h2 { font-size:clamp(28px,6vw,39px); margin:9px 0 6px; letter-spacing:-.043em; }
+#friends p { color:#c2d2ec; line-height:1.45; text-wrap:pretty; }
+#room-choices { margin-top:17px; }
+#room-choices button { font-size:14px; flex:1; }
+#room-choices [aria-pressed="true"] { color:var(--mint); background:#16403f; box-shadow:inset 0 0 0 1.5px var(--mint); }
+#room-lineup { margin:18px 0 10px; }
+#room-lineup > div {
+  position:relative;
+  flex:1;
+  overflow:hidden;
+  isolation:isolate;
+  border-radius:14px;
+  background:linear-gradient(170deg,color-mix(in srgb,var(--kit) 50%,#021027),#06101f);
+  text-align:center;
+}
+#room-lineup > div::after {
+  content:"";
+  z-index:1;
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  box-shadow:inset 0 0 0 1px #ffffff29;
+}
+#room-lineup > div[data-you]::after { box-shadow:inset 0 0 0 2px var(--mint); }
+#room-lineup [data-player="15"] { --kit:#ffd070; }
+#arena[data-four] [data-player="22"], #room-lineup [data-player="22"] { --kit:#d7acff; }
+#room-lineup canvas { display:block; object-fit:cover; object-position:50% 11%; width:100%; height:clamp(98px,21dvh,167px); }
+#room-lineup canvas[hidden] + span { display:grid; height:clamp(98px,21dvh,167px); place-items:center; color:var(--kit); font-size:42px; font-weight:900; }
+#room-lineup span { display:none; }
+#room-lineup small, #room-lineup strong { display:block; position:relative; }
+#room-lineup small {
+  margin-top:-27px;
+  padding-top:21px;
+  text-transform:uppercase;
+  background:linear-gradient(transparent,#071222f5 70%,#071222);
+  color:var(--kit);
+  font-size:11px;
+  font-weight:740;
+  letter-spacing:.058em;
+}
+#room-lineup strong { background:#071222; font-size:20px; letter-spacing:-.025em; padding:3px 1px 12px; }
+#room-lineup b {
+  position:absolute;
+  right:6px;
+  top:6px;
+  border-radius:8px;
+  background:#06132ee8;
+  font-size:23px;
+  min-width:35px;
+  line-height:36px;
+}
+#friends #room-rules { font-size:13px; text-align:center; }
+#room-invite { margin-top:16px; }
+#room-invite label { font-size:13px; font-weight:700; }
+.room-copy { margin-top:7px; }
+#room-url {
+  flex:1;
+  min-width:30px;
+  background:#040b17cc;
+  border:1px solid #a1bee450;
+  white-space:nowrap;
+  border-radius:10px;
+  text-overflow:ellipsis;
+  color:#dce7ff;
+  height:44px;
+  padding:0 12px;
+  line-height:1;
+  font-size:16px;
+  cursor:text;
+  user-select:text;
+  -webkit-user-select:text;
+  -webkit-touch-callout:default;
+}
+.room-copy button { min-width:42px; padding:0 13px; font-size:14px; }
+#copy-note { display:block; font-size:12px; color:#adc2df; line-height:1.35; margin-top:7px; }
+.room-controls { margin-top:20px; }
+.room-controls button { flex:1; font-size:14px; padding:13px 6px; }
+#friends :is(#room-main,#copy-invite) { background:var(--mint); color:#051a23; }
+#friends #room-main { flex:1.32; font-size:16px; font-weight:810; }
+#friends[data-phase="countdown"] #room-heading { color:var(--mint); }
+@media (max-width:980px) {
+  #room-live { display:none; }
+  #arena[data-four] .game-brand { display:none; }
+}
+@media (max-width:760px) {
+  #ready-tools:has(#quick-friends:not([hidden])) button { padding:0 7px; gap:4px; }
+  #ready-tools:has(#quick-friends:not([hidden])) kbd { display:none; }
+}
+@media (max-width:610px), (max-height:500px) and (max-width:940px) {
+  #ready-tools:has(#quick-friends:not([hidden])) svg,
+  #ready-tools:has(#quick-friends:not([hidden])) #quick-board { display:none; }
+}
+@media (max-width:414px) {
+  #ready-tools:has(#quick-friends:not([hidden])) { gap:3px; left:7px; }
+  #ready-tools:has(#quick-friends:not([hidden])) button { font-size:11.5px; padding:0 6px; }
+  #arena[data-four] #match-score .match-title { display:none; }
+  #arena[data-four] #match-score [data-player] { min-width:42px; padding-inline:4px; letter-spacing:0; }
+}
+@media (max-width:364px) {
+  #ready-tools:has(#quick-friends:not([hidden])) button { font-size:11px; padding:0 4px; }
+  #ready-tools:has(#quick-friends:not([hidden])) { right:7px; }
+  #ready-tools:has(#quick-friends:not([hidden])) #quick-run { flex-shrink:1; min-width:0; justify-content:center; }
+  #ready-tools:has(#quick-friends:not([hidden])) button:not(#quick-run) { flex-shrink:0; }
+  #arena[data-four] #match-score [data-player] { min-width:37px; padding-inline:2px; font-size:8px; }
+  #arena[data-four] .game-tools button { width:32px; height:32px; }
+}
+@media (max-width:490px) {
+  .room-sheet { padding:12px 14px 16px; }
+  .room-head span { font-size:10px; letter-spacing:.1em; }
+  #room-lineup, #room-choices, .room-copy { gap:5px; }
+  #room-choices button, .room-controls button { font-size:12px; }
+  #room-lineup small { font-size:9px; letter-spacing:0; }
+  #room-lineup strong { font-size:15px; }
+  #room-lineup canvas { height:clamp(90px,29vw,122px); }
+  #room-lineup b { font-size:16px; min-width:26px; line-height:26px; }
+  #friends #room-main { font-size:14px; }
+  #friends #room-rules { font-size:12px; }
+  .room-copy button { padding:0 9px; }
+}
+@media (max-height:570px) and (min-width:500px), (max-height:475px) {
+  .room-sheet { padding:8px 14px 12px; }
+  .room-head { position:absolute; right:12px; top:10px; }
+  .room-head span { display:none; }
+  #friends h2 { font-size:24px; padding-right:40px; margin:4px 0; }
+  #friends p, #friends #room-rules { font-size:12px; }
+  #room-choices, .room-controls, #room-invite { margin-top:10px; }
+  #friends button { min-height:36px; font-size:13px; }
+  #room-lineup { margin:9px 0; }
+  #room-lineup > div { text-align:left; height:60px; padding:10px 6px 6px; }
+  #room-lineup canvas { position:absolute; inset:0 0 0 auto; width:53%; height:100%; }
+  #room-lineup canvas[hidden] + span { display:none; }
+  #room-lineup small, #room-lineup strong { margin:0; font-size:10px; padding:4px; background:none; text-shadow:0 1px 3px #000; }
+  #room-lineup strong { font-size:15px; padding-top:0; }
+  #room-lineup b { font-size:17px; min-width:25px; line-height:26px; }
+  #friends[data-phase="waiting"] #room-lineup { display:none; }
+}

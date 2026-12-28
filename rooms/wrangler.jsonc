@@ -1,0 +1,15 @@
+{
+  "name": "next-read-rooms",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-03-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "COURTS", "class_name": "Court" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Court"] }],
+  "ratelimits": [
+    { "name": "CONNECTIONS", "namespace_id": "718201", "simple": { "limit": 30, "period": 60 } },
+    { "name": "CREATIONS", "namespace_id": "718202", "simple": { "limit": 60, "period": 60 } }
+  ]
+}

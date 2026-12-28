@@ -1,5 +1,6 @@
 // Read the floor once per step before anyone moves. Each defender
 // keeps his own reaction time and footwork through the recovery.
+import { controlled, controls, handsUp } from './pickup.mjs';
 import { recover } from './contact.mjs';
 
 const {abs,atan2,cos,exp,hypot,max,min,sign,sin} = Math;
@@ -125,7 +126,7 @@ function contain(g,p,h,hoop,plan,style) {
 
 // In individual games there's no weak-side assignment. The human can
 // slide manually or ask to track the ball handler by holding Guard.
-export function guardBall(g,h,hoop,input) {
+export function guardBall(g,h,hoop,inputs) {
   const m=g.match;
   if (m.free) return;
   // Everyone in 21 plays for their own rebound. The nearer defender
@@ -133,17 +134,17 @@ export function guardBall(g,h,hoop,input) {
   // Switch only when beaten to avoid two guards trading places every step.
   if (m.mode==='21') {
     const guards=g.players.filter(p=>p!==h);
-    const cost=p=>distance(p,h)-(p.id===m.primary ? .86 : 0)-(p.id===m.human && input.guard ? 1 : 0);
-    m.primary=cost(guards[0])<cost(guards[1]) ? guards[0].id : guards[1].id;
+    const cost=p=>distance(p,h)-(p.id===m.primary ? .86 : 0)-(controlled(m,p.id) && controls(m,inputs,p.id).guard ? 1 : 0);
+    m.primary=guards.reduce((a,b)=>cost(a)<cost(b) ? a : b).id;
   }
   for (const p of g.players) {
     if (p===h) continue;
     const plan=p.defense={role:'contain',face:angle(p,h),pace:3.8,accel:23};
-    const human=p.id===m.human;
+    const human=controlled(m,p.id), input=controls(m,inputs,p.id);
     const {x=0,y=0}=input;
     if (human && (!input.guard || Math.hypot(x,y)>.1)) {
       p.fake=p.pursuit=null;
-      const speed=(m.hands ? 3.42 : input.sprint ? 6.65 : 4.65)/max(1,hypot(x,y));
+      const speed=(handsUp(m,p.id) ? 3.42 : input.sprint ? 6.65 : 4.65)/max(1,hypot(x,y));
       plan.velocity={x:x*speed,y:y*speed};
     } else if (m.primary && m.clear && distance(h,hoop)<3.86) {
       // Give a rebounder a path out of the paint, then meet him on
@@ -169,7 +170,7 @@ export function guardBall(g,h,hoop,input) {
     } else {
       contain(g,p,h,hoop,plan,tendencies[p.id]);
     }
-    if (human && m.hands) {
+    if (human && handsUp(m,p.id)) {
       plan.role='closeout';
       plan.hand=sign(h.x-p.x)||1;
       plan.pace=min(3.42,plan.pace);

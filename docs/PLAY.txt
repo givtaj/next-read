@@ -1,9 +1,24 @@
 NEXT READ   /   SUNSET PARK
-Single-player basketball
+Online pickup and solo basketball
 
 Extract the ZIP and open “Next Read.html” in a current desktop browser.
-Everything is in the file. You can play offline. The 3D court uses WebGL 2.
+All solo modes work offline. The 3D court uses WebGL 2.
 If 3D is unavailable you can still play on the overhead court.
+
+INVITE A FRIEND ONLINE
+
+Open https://givtaj.github.io/next-read/?view=friends in a browser.
+Pick 1×1 to 11 or Game of 21 with one or two bots. Everyone has their
+own score. Choose Create invite, then Copy link. Send it privately.
+Your friend has 15 minutes to open the link and select Join game.
+Keep the tab open. Neither player needs an account or installation.
+
+The host plays as Cole (#7, blue). The guest plays as Wynn (#4, red).
+Follow your mint ring. Bell (#15, gold) and Ellis (#22, purple) are bots.
+Press P or tap Pause to pause for both. Leave game ends the room.
+If the connection drops, return in the same tab within 75 seconds.
+A new game needs a fresh link unless you both choose a rematch.
+Use the website for invites. This download is for solo play.
 
 TRY A COMBINATION
 

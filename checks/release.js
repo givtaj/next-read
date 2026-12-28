@@ -13,6 +13,7 @@ async page=>{
     const t=await context.newPage();
     const limit={timeout:7500};
     t.on('pageerror',err=>errors.push(String(err).slice(0,200)));
+    t.on('websocket',()=>external.push('unexpected socket during solo play'));
     t.on('request',req=>{
       const url=req.url();
       if (/^https?:/.test(url) && (offline || !url.startsWith(home.replace(/index\.html$/,'')))) {
@@ -42,11 +43,13 @@ async page=>{
     await t.locator('#arena[open][data-state="ready"] #shoot').waitFor(limit);
     await state({mode:'3x3',court:'3d',owner:'7',menu:false,tally:'0 / 0'});
     check(!await visible('#opening'),'Loading screen did not clear');
+    check(await visible('#quick-friends')===!offline,'Invite shortcut in wrong version');
     result.version=await t.locator('meta[name=application-version]').getAttribute('content');
     result.build=await t.locator('meta[name=next-read-build]').first().evaluateAll(a=>a[0]?.content);
     if (offline) check(result.build?.length===64,'Missing offline build ID');
     await key('p');
     check(await visible('#run-controls'),'Missing first-run controls');
+    check(await visible('#invite-friend')===!offline,'Invite menu in wrong version');
     await click('#stats-tab');
     check(await text('#shot-total')==='0 / 0','Initial shot count');
     await click('#resume');

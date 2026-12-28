@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <title>Next Read · Sunset Park</title>
   <meta name="application-name" content="Next Read">
-  <meta name="application-version" content="0.5.0">
-  <meta name="description" content="Chain crossovers, box out and finish above the rim at Sunset Park. Play against the computer in 1×1 or Game of 21, or practice 3×3 without a clock.">
+  <meta name="application-version" content="0.6.0">
+  <meta name="description" content="Invite a friend to play basketball online. Play 1×1 or take on bots in Game of 21. Solo 3×3 practice stays untimed.">
   <link rel="icon" href="./mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./viewer.css">
@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="./pickup.css">
   <link rel="stylesheet" href="./lineup.css">
   <link rel="stylesheet" href="./moves.css">
+  <link rel="stylesheet" href="./room.css">
   <script type="module" src="./app.mjs"></script>
   <script type="module" src="./viewer.mjs"></script>
 </head>
@@ -197,6 +198,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h17l-4-4M21 16H4l4 4"/></svg>
           Matchup <kbd>M</kbd>
         </button>
+        <button id="quick-friends" hidden aria-haspopup="dialog" title="Invite a friend to play online">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="7" r="4"/><path d="M1 21v-2a7 7 0 0 1 14 0v2m4-14v8m-4-4h8"/></svg>
+          <span>Play a friend</span>
+        </button>
         <button id="quick-duel" data-game="1x1" title="Play one-on-one">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="3"/><circle cx="18" cy="7" r="3"/><path d="M1 19v-2a5 5 0 0 1 7-4.6M23 19v-2a5 5 0 0 0-7-4.6M14 4l-4 16"/></svg>
           <span>1×1</span>
@@ -231,6 +236,7 @@
         <span>3×3 practice</span>
         <span id="made"></span>
       </button>
+      <span id="room-live" hidden>Online <span id="net-delay"></span></span>
       <div class="game-tools">
         <button id="sound" title="Mute sound" aria-label="Mute sound">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="loud" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="quiet-sound" d="m16 10 5 5m0-5-5 5"/></svg>
@@ -344,6 +350,7 @@
               <button id="photo-mode" hidden>Photo mode <kbd>F</kbd></button>
             </div>
             <div class="switch-game">
+              <button id="invite-friend" hidden aria-haspopup="dialog">Play a friend</button>
               <button id="change-duel" data-game="1x1">1×1</button>
               <button id="change-21" data-game="21">21</button>
               <button id="change-run">Start 3×3 practice</button>
@@ -501,6 +508,40 @@
         </div>
         <button id="duel-start">Play 1×1 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
         <div class="duel-rules">First to 11 · 1 inside the arc · 2 beyond it</div>
+      </div>
+    </dialog>
+    <dialog id="friends" aria-labelledby="room-heading" aria-describedby="room-description">
+      <div class="room-sheet">
+        <div class="room-head">
+          <span><img src="./mark.svg" width="21" height="21" alt=""> Sunset Park <i></i> Online</span>
+          <button type="button" id="room-close" aria-label="Close invite">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+          </button>
+        </div>
+        <h2 id="room-heading" tabindex="-1" aria-live="polite">Play a friend</h2>
+        <p id="room-description"></p>
+        <div id="room-choices" role="group" aria-label="Choose a game">
+          <button data-bots="0">1×1</button>
+          <button data-bots="1">21 + 1 bot</button>
+          <button data-bots="2">21 + 2 bots</button>
+        </div>
+        <div id="room-lineup" aria-label="Players"></div>
+        <p id="room-rules"></p>
+        <section id="room-invite" hidden aria-label="Send invitation">
+          <label for="room-url">Private game link</label>
+          <div class="room-copy">
+            <input id="room-url" type="text" readonly spellcheck="false">
+            <button id="copy-invite">Copy link</button>
+            <button id="share-invite" hidden aria-label="Share invite">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V2m-5 5 5-5 5 5M6 10H3v11h18V10h-3"/></svg>
+            </button>
+          </div>
+          <span id="copy-note" role="status"></span>
+        </section>
+        <div class="room-controls">
+          <button id="room-main">Create invite</button>
+          <button id="room-return">Back to practice</button>
+        </div>
       </div>
     </dialog>
   </dialog>

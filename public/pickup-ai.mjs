@@ -23,6 +23,9 @@ function sizeUp(g,p,guard) {
 // Small, reproducible errors in the opponent's release. Long shots are
 // harder. Getting a hand up on the gather makes the shooter hurry or hang.
 function release(g,p) {
+  // After two failed putbacks, go up for a short jumper instead of
+  // repeatedly tapping the same layup into a planted pair of defenders.
+  if (g.match.putbacks>=2) return {release:g.meter>=.59};
   if (g.atRim) return {release:g.meter>=.12};
   const stats=g.match.stats[p.id];
   if (g.match.free) {
@@ -86,6 +89,12 @@ export function attack(g,p,hoop) {
   const age=g.time-plan.start;
   const gap=dist(guard,p);
   const {side,pull}=plan;
+  if (m.putbacks>=2) {
+    if (age<.53 && g.range<2.35) {
+      return toward(p,(sign(p.x)||side)*2.65,-3.84);
+    }
+    return {shoot:true};
+  }
   if (age<.41) return {};
   const attempt=m.stats[p.id].shots;
   const power=p.id===32;

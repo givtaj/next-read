@@ -9,12 +9,23 @@ export const tide=[7,11,22], flare=[4,15,32];
 export const validDuel=ids=>Array.isArray(ids) && ids.length===2 &&
   tide.includes(ids[0]) && flare.includes(ids[1]);
 
-export function createMatch(mode,duel) {
+// Match controls use permanent jerseys. "human" is the local camera and
+// HUD selection. Online the simulation consults the two seats instead.
+export const controlled=(m,id)=>m.seats ? m.seats.includes(id) : id===m.human;
+export const controls=(m,input,id)=>m.seats ? input[id] ?? {} : input;
+export const handsUp=(m,id)=>m.seats ? !!m.raised[id] : m.hands;
+
+export function createMatch(mode,duel,bots) {
   if (!Object.hasOwn(games,mode)) throw new RangeError('Unknown pickup game');
   const exact=mode==='21';
   if (duel!==undefined && (exact || !validDuel(duel))) throw new RangeError('Choose a Tide and a Flare player for 1×1');
-  const ids=exact ? [7,4,15] : duel ? [...duel] : [7,4];
+  const shared=bots!==undefined;
+  if (shared && (duel || !(exact ? bots===1 || bots===2 : bots===0))) {
+    throw new RangeError('Choose a private duel or one or two bots in 21');
+  }
+  const ids=exact ? bots===2 ? [7,4,15,22] : [7,4,15] : duel ? [...duel] : [7,4];
   return {
+    ...(shared ? {seats:ids.slice(0,2),raised:{}} : {}),
     mode, ids, human:ids[0], target:exact ? 21 : 11, checks:0, winner:null, next:null,
     stats:Object.fromEntries(ids.map(id=>[id,{
       points:0,made:0,shots:0,boards:0,...(exact ? {freeMade:0,freeShots:0} : {}),
@@ -31,7 +42,11 @@ export function takeBall(g,id,rebound=false) {
   const changed=id!==g.owner;
   g.owner=id;
   for (const p of g.players) p.team=p.id===id ? 'offense' : 'defense';
-  m.hands=false;
+  if (m.seats) m.raised={};
+  else m.hands=false;
+  // A blocked putback can come straight back to the same player.
+  // Remember repeated misses until someone else controls the ball.
+  m.putbacks=rebound && !changed ? (m.putbacks??0)+1 : 0;
   m.attack=null;
   m.escape=null;
   m.primary=null;
@@ -53,7 +68,12 @@ export function checkBall(g,id) {
   for (const p of g.players) {
     const handler=p.id===id;
     if (p.id===15 && m.mode==='21') p.gold=true;
-    if (free) {
+    if (m.seats && p.id===22) p.violet=true;
+    if (p.id===defenders[2]) {
+      // The fourth player waits on the weak side, outside the lane.
+      p.x=free ? -3.72*flip : -2.78;
+      p.y=free ? -6.4 : -4.23;
+    } else if (free) {
       p.x=handler ? 0 : (p.id===defenders[0] ? -2.91 : 2.91)*flip;
       p.y=handler ? -6.16 : -3.48;
     } else if (!handler && id===m.human && m.lastBasket==='arc') {
@@ -81,7 +101,7 @@ export function scoreAttempt(g,made) {
   if (m.free) line.freeMade++;
   else line.made++;
   line.points+=g.points;
-  if (!exact && id===m.human) {
+  if (!exact && !m.seats && id===m.human) {
     m.lastBasket=g.points===2 ? 'arc' : g.dunk || g.layup ? 'rim' : null;
   }
   const bust=exact && line.points>m.target;

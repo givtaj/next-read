@@ -1,4 +1,4 @@
-import { games } from './pickup.mjs';
+import { games, handsUp } from './pickup.mjs';
 
 // Scores, jersey colours and the control ring stay with the same players
 // when the ball changes hands.
@@ -9,7 +9,7 @@ const shot=get('shoot'), cross=get('cross');
 const timing=get('timing');
 const set=(el,text)=>{ if (el.textContent!==text) el.textContent=text; };
 const surname=(g,id)=>g.players.find(p=>p.id===id).name.split(' ').at(-1);
-const name=(g,id)=>id===g.match.human ? 'You' : surname(g,id);
+const name=(g,id)=>id===g.match.human ? 'You' : g.match.seats?.includes(id) ? 'Friend' : surname(g,id);
 const cell=(tag,text)=>{
   const el=document.createElement(tag);
   el.textContent=text;
@@ -24,6 +24,7 @@ export function setupMatch(game) {
   get('match-panel').hidden=!m;
   get('pickup-keys').hidden=get('pickup-touch').hidden=!m;
   arena.toggleAttribute('data-pickup',!!m);
+  arena.toggleAttribute('data-four',m?.ids.length===4);
   arena.classList.remove('checking');
   if (!m) {
     for (const key of ['role','clear','guard','free']) delete arena.dataset[key];
@@ -56,7 +57,7 @@ export function matchMenu(game,done) {
   set(get('play-summary'),'Sunset Park · '+(m.mode==='21' ? 'Game of 21' : games[m.mode]));
   set(get('play-result'),done ? you ? 'You win' : name(game,m.winner)+' wins' : 'Paused');
   set(get('play-detail'),done ? 'Final score · '+m.ids.map(id=>m.stats[id].points).join(' – ') :
-    'You’re '+surname(game,m.human)+', #'+m.human+' in blue. The mint ring stays with you on both sides of the ball.');
+    'You’re '+surname(game,m.human)+', #'+m.human+(m.seats?.[1]===m.human ? ' in red' : ' in blue')+'. The mint ring stays with you on both sides of the ball.');
   set(get('replay'),done ? 'Rematch' : 'Restart');
   const body=get('match-panel').querySelector('tbody');
   body.replaceChildren();
@@ -91,10 +92,10 @@ function guide(game,role,ready) {
     (defend ? '' : ' · Release on green');
   else if (game.dunk) cue=game.dunk+' dunk';
   else if (m.clear) cue=defend ? owner+' is clearing' : '↓  Clear past the arc';
-  else if (defend) cue=game.phase==='gather' ? m.hands ? 'Hands up' : 'Contest now' : 'Guard '+owner;
+  else if (defend) cue=game.phase==='gather' ? handsUp(m,m.human) ? 'Hands up' : 'Contest now' : 'Guard '+owner;
   else if (m.stats[m.human].points===20 && pts===2) cue='You need 1 · Step inside the arc';
   else if (game.phase==='gather') cue=game.atRim && game.meter<.32 ? 'Release for a layup' : 'Release on green';
-  else if (game.players.some(p=>p.id!==game.owner && p.defense?.protect)) cue=surname(game,m.ids[1])+' is set · Cross or pull up';
+  else if (game.players.some(p=>p.id!==game.owner && p.defense?.protect)) cue=name(game,game.players.find(p=>p.id!==game.owner && p.defense?.protect).id)+' is set · Cross or pull up';
   else if (m.lastBasket==='arc' && pts===2 && game.coverage>.39 && !game.cross) cue=surname(game,m.ids[1])+' is up tight · Try a drive';
   else cue=game.range<=1.65 ? 'Tap for a layup' : 'Your ball · '+pts+(pts===1 ? ' point' : ' points');
   set(get('tip'),cue);
@@ -143,9 +144,9 @@ export function matchHud(game,ready,guard) {
   shot.disabled=!defend && m.clear;
   const close=live ? game.range<=1.65 : game.atRim && game.meter<.32;
   set(shot.querySelector('strong'),defend ? 'Contest' : m.clear ? 'Clear' : close ? 'Layup' : 'Shoot');
-  set(shot.querySelector('small'),defend ? m.hands ? 'Up' : 'Hold' : m.clear ? '↓' :
+  set(shot.querySelector('small'),defend ? handsUp(m,m.human) ? 'Up' : 'Hold' : m.clear ? '↓' :
     close ? gathering && !game.released ? 'Release' : 'Tap' : 'Hold');
-  shot.classList.toggle('winding',defend ? m.hands : gathering);
+  shot.classList.toggle('winding',defend ? handsUp(m,m.human) : gathering);
   guide(game,role,ready);
   timing.hidden=game.phase!=='shot' || !game.timing || !!m.winner;
   if (timing.hidden) return;

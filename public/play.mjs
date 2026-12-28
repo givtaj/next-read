@@ -4,6 +4,8 @@ import { possession } from './possession.mjs';
 import { drawMap } from './map.mjs';
 import { createAudio } from './audio.mjs';
 import { setupGuide } from './move-guide.mjs';
+import { setupFriends } from './room-ui.mjs';
+import { inviteFrom } from './room-link.mjs';
 import { setupLineup } from './lineup.mjs';
 import { initialMode, isLive, route, navigate, readDuel, writeDuel } from './navigation.mjs';
 import { games } from './pickup.mjs';
@@ -347,7 +349,7 @@ export function setupPlay(viewer) {
   let high = reducedMotion.matches, held = null, joystick = null;
   let moveX = 0, moveY = 0;
   const keys = new Set();
-  const active = () => arena.open && menu.hidden && playback.hidden && byId('roster').hidden && byId('move-guide').hidden;
+  const active = () => arena.open && !byId('friends').open && menu.hidden && playback.hidden && byId('roster').hidden && byId('move-guide').hidden;
   const state = () => arena.dataset.state;
   const setState = s => {
     arena.dataset.state = s;
@@ -443,8 +445,8 @@ export function setupPlay(viewer) {
   byId('end-watch').onclick = finishReview;
 
   function clearInput() {
-    if (game?.shootOnCatch || game?.cross?.after?.type==='shot') shoot(game,false);
-    if (defending(game)) shoot(game,false);
+    if (!friends.active && (game?.shootOnCatch || game?.cross?.after?.type==='shot' || defending(game))) shoot(game,false);
+    heldDefense=false;
     keys.clear();
     moveX = moveY = 0;
     joystick = held = guardPointer = boxPointer = null;
@@ -484,6 +486,15 @@ export function setupPlay(viewer) {
     byId(done ? 'replay' : 'resume').focus({preventScroll:true});
   }
   const down = (a,b) => Number(keys.has(a) || keys.has(b));
+  function input() {
+    return {
+      x:moveX+down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),
+      y:moveY+down('KeyW','ArrowUp')-down('KeyS','ArrowDown'),
+      sprint:keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(moveX,moveY)>.93,
+      guard:guardPointer!==null || keys.has('KeyX'),
+      box:boxPointer!==null || keys.has('KeyB'),
+    };
+  }
   function advance(now) {
     const elapsed = Math.max(0,(now-last)/1000);
     // On waking from device sleep skip the inactive wall time. A practice
@@ -495,13 +506,11 @@ export function setupPlay(viewer) {
       return;
     }
     if (state()!=='playing') return;
-    step(game,{
-      x:moveX+down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),
-      y:moveY+down('KeyW','ArrowUp')-down('KeyS','ArrowDown'),
-      sprint:keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(moveX,moveY)>.93,
-      guard:guardPointer!==null || keys.has('KeyX'),
-      box:boxPointer!==null || keys.has('KeyB'),
-    },dt,tape?.record);
+    if (friends.active) {
+      const axes=input();
+      friends.link.input(axes,'',now,held!==null && heldDefense);
+      game=friends.link.sample(now);
+    } else step(game,input(),dt,tape?.record);
     audio.update(game);
   }
   function loop(now) {
@@ -518,7 +527,7 @@ export function setupPlay(viewer) {
       render(Math.max(0,(now-lastPaint)/1000));
       lastPaint = now;
     }
-    if (game.phase==='over') showMenu(true);
+    if (game.phase==='over' && !friends.active) showMenu(true);
     else frame = requestAnimationFrame(loop);
   }
   function run(s) {
@@ -530,16 +539,11 @@ export function setupPlay(viewer) {
     render(0);
     frame = requestAnimationFrame(loop);
   }
-  function reset(inspect = false, saved = null, finisher = game?.finisher ?? null) {
-    clearInput();
-    audio.stop();
-    // Unlimited sessions never retain a growing replay history.
-    tape = currentMode==='play' ? recordPossession() : null;
+  function configureRun() {
     const one=currentMode==='1x1';
-    game = saved?.game ?? createGame(matchup(),{mode:currentMode,finisher,duel:one ? duel : undefined});
-    byId('choose-duel').hidden=!one;
+    byId('choose-duel').hidden=!one || friends.active;
     byId('next-duel').hidden=true;
-    const close=game.finisher!==null;
+    const close=game.finisher!=null;
     dunkStart.hidden=!practice;
     showText(dunkStart.querySelector('span'),close ? 'Arc' : 'Dunks');
     dunkStart.title=close ? 'Start at the three-point line' : 'Choose a finisher and start at the rim';
@@ -547,12 +551,6 @@ export function setupPlay(viewer) {
     for (const button of lineup.children) {
       button.setAttribute('aria-pressed',String(Number(button.dataset.player)===game.finisher));
     }
-    const url=route();
-    const before=url.href;
-    writeDuel(url,one ? game.match.ids : null);
-    if (close) url.searchParams.set('finisher',game.finisher);
-    else url.searchParams.delete('finisher');
-    if (url.href!==before) navigate(url);
     arena.dataset.mode = currentMode;
     arena.setAttribute('aria-label',games[currentMode] ?? (practice ? '3×3 practice' : 'Play possession'));
     setupMatch(game);
@@ -562,6 +560,85 @@ export function setupPlay(viewer) {
     const label = practice ? '6.4s challenge' : sessions.has(matchup()) ? 'Resume 3×3' : '3×3 practice';
     byId('quick-run').querySelector('span').textContent = label;
     byId('change-run').textContent = label;
+  }
+
+  // A solo run stays in this tab while an invitation is open. It is
+  // never stepped, sent to a room, or overwritten by the online score.
+  let savedRun,heldDefense=false;
+  function holdRoom() {
+    cancelAnimationFrame(frame);
+    audio.stop();
+    clearInput();
+    setState('friends');
+    menu.hidden=true;
+    byId('room-live').hidden=true;
+  }
+  const friends=setupFriends(viewer,{
+    sound:()=>audio.unlock(),
+    hold:holdRoom,
+    court(next,live) {
+      holdRoom();
+      game=next;
+      practice=false;
+      tape=null;
+      currentMode=game.match.mode;
+      document.title='Next Read · Online '+games[currentMode];
+      arena.dataset.online=game.match.human;
+      const {x,y}=getPlayer(game);
+      pivot={x,y,shot:0};
+      configureRun();
+      byId('leave-game').ariaLabel=byId('leave-game').title='Pause or leave game';
+      if (live) {
+        byId('room-live').hidden=false;
+        run('playing');
+      } else render(0);
+    },
+    restore() {
+      holdRoom();
+      const saved=savedRun;
+      savedRun=null;
+      delete arena.dataset.online;
+      byId('leave-game').ariaLabel='Exit to the read board';
+      byId('leave-game').title='Return to the read board';
+      ({game,practice,currentMode,pivot,high,tape}=saved);
+      document.title=saved.title;
+      cameraLabel();
+      configureRun();
+      courtOnly(saved.clean);
+      if (saved.state==='ready') run('ready');
+      else {
+        setState(saved.beforePause);
+        render(0);
+        showMenu(saved.state==='over');
+      }
+    },
+  });
+  function invite(request) {
+    if (friends.active || !['ready','paused','over'].includes(state()) || location.protocol==='file:') return;
+    savedRun={game,practice,currentMode,pivot,high,tape,beforePause,state:state(),
+      clean:arena.classList.contains('clean'),title:document.title};
+    holdRoom();
+    courtOnly(false);
+    friends.open(request,savedRun.state==='paused');
+    // Portrait rendering borrows the court canvas. Put the solo view back.
+    render(0);
+  }
+  byId('quick-friends').onclick=byId('invite-friend').onclick=()=>invite();
+
+  function reset(inspect = false, saved = null, finisher = game?.finisher ?? null) {
+    clearInput();
+    audio.stop();
+    // Unlimited sessions never retain a growing replay history.
+    tape = currentMode==='play' ? recordPossession() : null;
+    const one=currentMode==='1x1';
+    game = saved?.game ?? createGame(matchup(),{mode:currentMode,finisher,duel:one ? duel : undefined});
+    const url=route();
+    const before=url.href;
+    writeDuel(url,one ? game.match.ids : null);
+    if (game.finisher!==null) url.searchParams.set('finisher',game.finisher);
+    else url.searchParams.delete('finisher');
+    if (url.href!==before) navigate(url);
+    configureRun();
     const {x,y} = getPlayer(game);
     pivot = saved?.pivot ?? {x,y,shot:0};
     if (saved) {
@@ -589,6 +666,10 @@ export function setupPlay(viewer) {
     }
   }
   function pause() {
+    if (friends.active) {
+      if (friends.link?.live) friends.link.action('pause');
+      return;
+    }
     if (state()==='paused') {
       audio.unlock();
       if (game.phase==='gather' && !game.dunk && !defending(game)) shoot(game,false);
@@ -701,22 +782,30 @@ export function setupPlay(viewer) {
     if (!active() || defending(game) || game.phase!=='live' || game.match?.free) return;
     begin();
     const again=move==='cross' && game.cross?.move==='cross';
-    crossover(game,again ? 'double' : move);
+    if (friends.active) friends.link.input(input(),again ? 'double' : move);
+    else crossover(game,again ? 'double' : move);
   }
   function finish(style) {
     if (!active() || !canDunk(game)) return;
     begin();
-    dunk(game,style);
+    if (friends.active) friends.link.input(input(),style);
+    else dunk(game,style);
   }
   function wind(source) {
     if (!active() || held!==null) return;
     begin();
-    if (shoot(game,true) || game.phase==='gather' && !game.dunk) held = source;
+    if (friends.active) {
+      if (!defending(game) && game.match.clear) return;
+      held=source;
+      heldDefense=defending(game);
+      friends.link.input(input(),heldDefense?'contest':'shoot');
+    } else if (shoot(game,true) || game.phase==='gather' && !game.dunk) held = source;
   }
   function release(source) {
     if (!active() || held!==source) return;
     advance(performance.now());
-    shoot(game,false);
+    if (friends.active) friends.link.input(input(),heldDefense?'lower':'release');
+    else shoot(game,false);
     held = null;
   }
 
@@ -754,7 +843,13 @@ export function setupPlay(viewer) {
     if (arena.open) return;
     returnUrl = route();
     writeDuel(returnUrl,null);
+    const request=inviteFrom(returnUrl);
     const view=returnUrl.searchParams.get('view');
+    if (view==='friends') {
+      returnUrl.searchParams.delete('view');
+      returnUrl.searchParams.delete('bots');
+      returnUrl.hash='';
+    }
     const chapter=returnUrl.searchParams.get('chapter');
     returnUrl.searchParams.delete('chapter');
     const inspect=view==='players';
@@ -768,6 +863,7 @@ export function setupPlay(viewer) {
     startRun(mode,inspect,mode==='3x3' && [7,11,22].includes(id) ? id : null);
     if (view==='matchup' && mode==='1x1') chooseDuel();
     if (view==='moves') openGuide(chapter);
+    if (request) invite(request);
     byId('opening').hidden = true;
   }
   function restoreBoard() {
@@ -804,7 +900,7 @@ export function setupPlay(viewer) {
     button.onclick=()=>arena.open ? startRun(button.dataset.game) : enter(button.dataset.game);
   }
   byId('quick-run').onclick = byId('change-run').onclick = () => startRun(practice ? 'play' : '3x3');
-  for (const id of ['leave-game','back-to-board','quick-board']) byId(id).onclick = () => arena.close();
+  for (const id of ['leave-game','back-to-board','quick-board']) byId(id).onclick = () => friends.active ? pause() : arena.close();
   byId('match-score').onclick = byId('pause-game').onclick = byId('resume').onclick = pause;
   byId('run-score').onclick = () => {
     if (!active() || !practice) return;
@@ -896,6 +992,10 @@ export function setupPlay(viewer) {
   const movement = ['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
   window.addEventListener('keydown',e => {
     if (!arena.open || picker.open || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (friends.active) {
+      if (byId('friends').open) return friends.key(e);
+      if (['KeyM','KeyV','KeyF','KeyR','KeyH'].includes(e.code)) return;
+    }
     if (state()==='moves') return lesson.key(e);
     if (e.code==='KeyM' && !e.repeat) return chooseDuel();
     // Handle Escape before native dialog dismissal, including rapid
@@ -946,6 +1046,11 @@ export function setupPlay(viewer) {
   });
   function loseFocus() {
     if (!active() || state()!=='playing') return;
+    if (friends.active) {
+      friends.link?.input({},'neutral');
+      clearInput();
+      return;
+    }
     if (!practice) return pause();
     // Losing a key-up event must not keep the player running or bring up a menu.
     if (held!==null) release(held);

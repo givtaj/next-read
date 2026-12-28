@@ -1,8 +1,26 @@
 # Next Read · Sunset Park
 
-**[Play 3×3](https://givtaj.github.io/next-read/) · [Watch the moves](https://givtaj.github.io/next-read/?mode=3x3&view=moves) · [Pick a 1×1 matchup](https://givtaj.github.io/next-read/?mode=1x1&view=matchup) · [Game of 21](https://givtaj.github.io/next-read/?mode=21) · [Download v0.5.0](https://github.com/givtaj/next-read/releases/tag/v0.5.0)**
+**[Play a friend](https://givtaj.github.io/next-read/?view=friends) · [Play 21 with a friend and two bots](https://givtaj.github.io/next-read/?view=friends&bots=2) · [Practice 3×3](https://givtaj.github.io/next-read/) · [Download v0.6.0](https://github.com/givtaj/next-read/releases/tag/v0.6.0)**
 
-Start in free 3×3 and play as long as you like. For a game against the computer, choose your player and opponent for a duel to 11, or beat two opponents to exactly 21. Use a keyboard or touch controls. No sign-in.
+Play basketball from separate computers or phones in a browser. No install or sign-in. Use a keyboard or touch controls.
+
+1. Open **[Play a friend](https://givtaj.github.io/next-read/?view=friends)**. Pick **1×1** for a duel to 11 or **21** with [one bot](https://givtaj.github.io/next-read/?view=friends&bots=1) or [two bots](https://givtaj.github.io/next-read/?view=friends&bots=2). In 21 everyone plays for their own score.
+2. Select **Create invite** → **Copy link** and send that link privately. Keep your tab open. The first person to join claims the other seat.
+3. Your friend opens the link and selects **Join game**. You're Cole in blue (#7). Your friend is Wynn in red (#4). Follow the mint ring under your player.
+
+[![Bell in gold shoots over Cole, Wynn and Ellis during an online four-player game of 21](docs/friends.jpg)](https://givtaj.github.io/next-read/?view=friends&bots=2)
+
+**Get a stop.** Hold **X** or **Guard** to track the ball handler. Hold **Space** or **Contest** as they gather. Chase the miss, dribble back outside the arc and attack. On offense, hold **Space** or **Shoot** and release on green. [All controls](#controls-for-live-play)
+
+**Take a break.** Either player can press **P** or tap **Pause** for both screens. Choose **Leave game** to end the room. When you open **Play a friend** from a paused solo run, leaving brings you back to that possession in the same tab. After a game, both players can vote for a rematch.
+
+**Connection tips.** Join within 15 minutes. A dropped connection pauses play and reserves the seat for 75 seconds. Keep the same tab open to reconnect, or reload it if needed. Rooms close after five minutes without input once both players have joined, or after two hours total. The [room service](rooms/README.md) runs the clock, bots, ball and score. Network delay can affect timing. There is no public lobby or permanent online record.
+
+## Play solo
+
+**[Free 3×3](https://givtaj.github.io/next-read/) · [Watch the moves](https://givtaj.github.io/next-read/?mode=3x3&view=moves) · [Pick a 1×1 matchup](https://givtaj.github.io/next-read/?mode=1x1&view=matchup) · [Game of 21](https://givtaj.github.io/next-read/?mode=21)**
+
+Start in uninterrupted 3×3 and practice as long as you like. For a game against the computer, choose your player and opponent for a duel to 11, or beat two opponents to exactly 21. Solo play stays on your device.
 
 [![Cole keeps the dribble outside as he drives past Bell after a double crossover](docs/drive.jpg)](https://givtaj.github.io/next-read/?mode=3x3&view=moves&chapter=double)
 
@@ -22,7 +40,7 @@ Start in free 3×3 and play as long as you like. For a game against the computer
 
 ![Ellis attacks the basket with a tomahawk in live practice](docs/dunks.png)
 
-Unzip `next-read-0.5.0.zip` and open **Next Read.html** in a current desktop browser. The standalone `next-read-0.5.0.html` works the same way. All game assets are inside the file. For a phone or tablet, use the web version in a browser.
+**Offline solo play.** Unzip `next-read-0.6.0.zip` and open **Next Read.html** in a current desktop browser. The standalone `next-read-0.6.0.html` works the same way. All game assets are inside the file. Use the [web version](https://givtaj.github.io/next-read/) for invitations or mobile play.
 
 **Try a pick-and-roll in 3×3.** Press **Z** or tap **Screen**. When Ellis plants and **Set** appears, sprint right and turn toward the rim. Pass to Ellis as he rolls. Tap Shoot near the basket. The [quick guide](docs/PLAY.txt) covers the other moves.
 
@@ -37,7 +55,7 @@ npm test
 npm start
 ```
 
-Open [Next Read](http://127.0.0.1:4173/) to start free practice. Use `PORT=4174 npm start` if that port is busy. Stop with Ctrl+C.
+Open [Next Read](http://127.0.0.1:4173/) to start free practice. Use `PORT=4174 npm start` if that port is busy. Stop with Ctrl+C. To develop online play, also [run the local room service](rooms/README.md).
 
 | Start here | What happens |
 | --- | --- |
@@ -227,13 +245,15 @@ No real player estimates, trained or calibrated models, or Nash equilibrium clai
 
 Only distribution needs this step. From the project root, run `npm run release`. The [packager](scripts/release.mjs) uses the [server’s allowlist](server.mjs) for both the static site and the download.
 
-- Upload the **contents** of `output/v0.5.0/site/` to a static host. Keep all filenames and serve `.mjs` as JavaScript. Subdirectories work. The loader accepts the compressed mesh as a plain file or with HTTP gzip encoding.
-- Share `next-read-0.5.0.zip` for the HTML game plus [guide and credits](docs/PLAY.txt), or send `next-read-0.5.0.html` on its own. The HTML bytes match the file inside the ZIP.
-- In `output/v0.5.0/`, run `shasum -a 256 -c SHA256SUMS` to verify the two downloads and `unzip -t next-read-0.5.0.zip` to check the archive.
+- Upload the **contents** of `output/v0.6.0/site/` to a static host. Keep all filenames and serve `.mjs` as JavaScript. Subdirectories work. Online play also needs a [room service configured for the site origin](rooms/README.md). The loader accepts the compressed mesh as a plain file or with HTTP gzip encoding.
+- Share `next-read-0.6.0.zip` for the HTML game plus [guide and credits](docs/PLAY.txt), or send `next-read-0.6.0.html` on its own. The HTML bytes match the file inside the ZIP.
+- In `output/v0.6.0/`, run `shasum -a 256 -c SHA256SUMS` to verify the two downloads and `unzip -t next-read-0.6.0.zip` to check the archive.
 
 The site and standalone HTML include the same `next-read-build` meta tag. Its SHA-256 identifies the public input files. The ZIP also includes the guide, so use the download checksums for exact file identity. The packager writes local files only.
 
 ## Verification
+
+The [room tests](test/rooms.test.mjs) cover the invite, independent gamepads, scoring, prediction, reconnects, expired links, third-player rejection, traffic limits and rematches. Run `node checks/room-run.mjs 2 20261228` to simulate two full games in each online mode, or `node checks/clearance.mjs rooms` to check the animated players and the ball during shared possessions. [Browser verification for online games](rooms/README.md#verify-in-a-browser) covers two separate profiles, touch, reconnecting and returning to practice.
 
 `npm test` exercises the fixture and deterministic engine, including name invariance, the matchup flip, ties, uncertainty and invalid probabilities. Separate tests cover the live modes, catch-and-shoot timing, automatic rebounds, shot clock, camera framing, the exported Blender mesh, planted feet, finger contact, jumps and replay. Movement checks follow the ball through a turn, a low pickup, a crossover past a defender, a bank and a direct finish. The [defense checks](test/defense.test.mjs) cover the delayed first step on both hands, a planted recovery, help rotation, a closeout after a pass and a timed rebound. The [team checks](test/team.test.mjs) cover set screens, slips, rolls, pops, backdoor cuts, give-and-go passes, spacing on drives, instant passes off a slip, low pickups and catches in stride. They also take the first open pass on 66 drives from either side, with and without a crossover, to verify that the moving receiver can still shoot a three at the catch. The [motion checks](test/motion.test.mjs) check the screener’s shoes, folded arms and receiving hand. They also track the wrist as a defender closes out, check that the hand comes down over the first stride if the receiver drives and verify that the helper’s shoes stay planted during a vertical contest.
 
@@ -311,7 +331,9 @@ Movement and contact are approximations. The dribble stays under player control,
 
 ## Next milestone
 
-**First playtest.** Watch new players try two linked moves, make room for a jumper and win a rebound without coaching. Check whether the guide helps them time a box out and clear the arc. Try the same sequence on a phone and a keyboard. In practice, check whether players can find the rolling teammate, take a second shot and return after the challenge. Review the available reads with coaches before showing outcomes.
+**Two-device playtest.** Have two people on different networks share a link and play through a rematch. Check both scoreboards after a rebound and a reconnect. Try the same invite flow with two bots on a phone. Record any delay between releasing a shot and seeing the result.
+
+**Solo playtest.** Watch new players try two linked moves, make room for a jumper and win a rebound without coaching. Check whether the guide helps them time a box out and clear the arc. Try the same sequence on a phone and a keyboard. In practice, check whether players can find the rolling teammate, take a second shot and return after the challenge. Review the available reads with coaches before showing outcomes.
 
 ## Research path
 

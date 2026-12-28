@@ -2,7 +2,7 @@
 // is a different exercise. Nothing in this simulation samples its probabilities.
 import { possession } from './possession.mjs';
 import { createChart, recordAttempt } from './practice.mjs';
-import { createMatch, beyondArc, checkBall, takeBall, scoreAttempt, stoppedAtRim } from './pickup.mjs';
+import { createMatch, controlled, controls, handsUp, beyondArc, checkBall, takeBall, scoreAttempt, stoppedAtRim } from './pickup.mjs';
 import { attack, chaseMiss } from './pickup-ai.mjs';
 import { footwork, stance, scaleOf } from './motion.mjs';
 import { liveSide, separate, clearSteps, challenge, contestRoom, shadeLane, boxOut } from './contact.mjs';
@@ -37,10 +37,11 @@ const firstStepDelay = {11:1.55,22:2.1,15:1.4,32:3.1};
 const paintPower = { strong: 1.25, weak: .55, uncertain: .9 };
 const player = (g, id = g.owner) => g.players.find(p => p.id === id);
 
-export function createGame(trait = 'strong', { mode, practice = mode==='3x3', finisher = null, duel } = {}) {
+export function createGame(trait = 'strong', { mode, practice = mode==='3x3', finisher = null, duel, bots } = {}) {
   if (!Object.hasOwn(paintPower, trait)) throw new RangeError('Unknown rim protection');
   if (duel!==undefined && mode!=='1x1') throw new RangeError('Lineups are for 1×1');
-  const match=mode && mode!=='play' && mode!=='3x3' ? createMatch(mode,duel) : null;
+  const match=mode && mode!=='play' && mode!=='3x3' ? createMatch(mode,duel,bots) : null;
+  if (bots!==undefined && !match) throw new RangeError('Friend rooms require a pickup game');
   if (match && practice) throw new RangeError('Choose practice or a match');
   if (finisher!==null && (!practice || ![7,11,22].includes(finisher))) {
     throw new RangeError('Choose an offensive player for 3×3 dunk practice');
@@ -50,7 +51,7 @@ export function createGame(trait = 'strong', { mode, practice = mode==='3x3', fi
     practice: practice ? { shots:0, made:0 } : null,
     match, finisher, trait, time:0, passes:0, bounces:0, crosses:0,
   };
-  startPossession(game,match?.human ?? finisher ?? 7);
+  startPossession(game,match?.ids[0] ?? finisher ?? 7);
   return game;
 }
 
@@ -122,9 +123,9 @@ export const handles=['cross','double','hesi','inout','snatch','wrap','legs'];
 
 // Once the bounce is on the way up, one follow-up can be called early.
 // A shot or pass always takes priority. There is no queue across possessions.
-export function canHandle(g,move) {
+export function canHandle(g,move,id=g.match?.human) {
   if (g.phase!=='live' || !handles.includes(move) ||
-      g.match && (g.owner!==g.match.human || g.match.free)) return false;
+      g.match && (g.owner!==id || !controlled(g.match,id) || g.match.free)) return false;
   const p=player(g), c=g.cross;
   if (!c) return g.time>=p.nextCross;
   if (c.again || c.next || c.after) return false;
@@ -132,8 +133,8 @@ export function canHandle(g,move) {
   return p.progress>=.48 && c.move!==move;
 }
 
-export function crossover(g,move='cross') {
-  if (!canHandle(g,move)) return false;
+export function crossover(g,move='cross',id=g.match?.human) {
+  if (!canHandle(g,move,id)) return false;
   if (!g.cross) return crossBall(g,move);
   if (move==='double') g.cross.again=true;
   else g.cross.next=move;
@@ -213,8 +214,8 @@ function windup(g, phase, action) {
 
 // Either finish is an explicit choice. A tap outside the paint cannot
 // commit a jumper, change the dribble hand or interrupt a pass.
-export function dunk(g, style) {
-  if (g.match && g.owner!==g.match.human) return false;
+export function dunk(g, style, id=g.match?.human) {
+  if (g.match && (g.owner!==id || !controlled(g.match,id))) return false;
   return startDunk(g,style);
 }
 
@@ -272,13 +273,14 @@ export function incoming(g) {
   return !!g.practice && (g.cross?.after?.type==='pass' || g.phase==='pass' || g.phase==='return' && !!g.flight);
 }
 
-export function shoot(g, down) {
+export function shoot(g, down, id=g.match?.human) {
   if (g.match) {
-    if (g.phase==='over') return false;
-    if (g.owner!==g.match.human) {
+    if (g.phase==='over' || !controlled(g.match,id)) return false;
+    if (g.owner!==id) {
       if (g.match.free) return false;
       if (down && g.phase!=='live' && g.phase!=='gather') return false;
-      g.match.hands=down;
+      if (g.match.seats) g.match.raised[id]=down;
+      else g.match.hands=down;
       return true;
     }
     if (g.match.clear) return false;
@@ -534,7 +536,7 @@ function sealRebound(g,p,user,dt) {
   if (g.phase!=='shot' || !f.miss || f.loading || f.elapsed<.19 || p.jump ||
       p.id===g.owner && f.elapsed<.49 || p.challenge && g.time-p.contestAt<p.challenge.delay+.8) return;
   const late=f.elapsed-f.duration;
-  const human=g.practice ? p.id===g.owner : p.id===g.match.human;
+  const human=g.practice ? p.id===g.owner : controlled(g.match,p.id);
   if (human ? !user.box : g.practice) return;
   // Never tether a player to an old landing spot after a long ricochet.
   if (late>.53) return;
@@ -587,7 +589,7 @@ function pursueBall(g,p,user,dt) {
     steer(p,0,0,dt);
     return;
   }
-  const human=p.id===g.match.human;
+  const human=controlled(g.match,p.id);
   const moving=!!(user.x || user.y);
   const auto=!human || !moving && (user.guard || g.time-p.breakAt<.79 || distance(p,g.board.spot)<1.36);
   const {x=0,y=0,sprint}=auto ? chaseMiss(g,p) : user;
@@ -613,7 +615,8 @@ function move(g, input, dt, user) {
       jumpDunk(p,g.time-g.start,dt);
       continue;
     }
-    const seal=g.board && (g.match || g.practice) ? sealRebound(g,p,user,dt) : undefined;
+    const runner=g.match ? controls(g.match,user,p.id) : user;
+    const seal=g.board && (g.match || g.practice) ? sealRebound(g,p,runner,dt) : undefined;
     if (seal!==undefined) {
       // The box-out step is already steered. Rotate and settle below.
     } else if (p.spring) {
@@ -628,7 +631,7 @@ function move(g, input, dt, user) {
         steer(p,g.takeoff.x,g.takeoff.y,dt,33);
       } else steer(p,0,0,dt);
     } else if (g.match && g.board) {
-      pursueBall(g,p,user,dt);
+      pursueBall(g,p,runner,dt);
     } else if (g.match?.free) {
       // Keep every player behind the line or outside the lane until release.
       steer(p,0,0,dt);
@@ -1060,7 +1063,7 @@ function contest(g) {
   for (const p of g.players) {
     if (p.team !== 'defense') continue;
     if (p.contestAt===undefined) {
-      if (p.id===g.match?.human && !g.match.hands) continue;
+      if (g.match && controlled(g.match,p.id) && !handsUp(g.match,p.id)) continue;
       const shooter=player(g);
       const gap = distance(p,shooter);
       if (gap>1.94 || g.phase==='shot') continue;
@@ -1728,8 +1731,8 @@ function tick(g, input, dt) {
       return;
     }
   }
-  let handlerInput=input;
-  if (g.match && g.owner!==g.match.human) {
+  let handlerInput=g.match ? controls(g.match,input,g.owner) : input;
+  if (g.match && !controlled(g.match,g.owner)) {
     handlerInput=attack(g,player(g),hoop);
     if (handlerInput.cross) crossBall(g,handlerInput.cross);
     if (handlerInput.shoot && !(handlerInput.dunk && startDunk(g,handlerInput.dunk))) shootBall(g,true);

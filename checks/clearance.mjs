@@ -360,6 +360,50 @@ function pickupDunks() {
   }
 }
 
+// Two independent gamepads plus up to two bots. Follow the actual poses
+// from a change of hand through the shot, rebound, clear and next attack.
+if (process.argv[2]==='rooms') {
+  for (const bots of [0,1,2]) {
+    const g=createGame('strong',{mode:bots ? '21' : '1x1',bots});
+    const m=g.match;
+    for (let turn=0;turn<14 && !m.winner;turn++) {
+      const who=g.owner;
+      const human=m.seats.includes(who);
+      const mark=()=>Object.fromEntries(m.seats.filter(id=>id!==g.owner).map(id=>[id,{guard:true}]));
+      const run=(seconds,pad={})=>step(g,{...mark(),[who]:pad},seconds,s=>{
+        if (s.phase!=='over') inspect(s);
+      });
+      const until=(test,pad)=>{
+        for (let t=0;t<1200;t++) {
+          if (test()) return;
+          run(1/120,pad);
+        }
+        assert.fail('Stalled at '+g.time+' with '+bots+' bots, turn '+turn);
+      };
+      if (human) {
+        if (m.clear) until(()=>!m.clear,{y:-1,sprint:true});
+        if (!m.free && turn%3!==0) {
+          assert.ok(crossover(g,turn%2 ? 'legs' : 'cross',who));
+          run(.87,{x:turn%2 ? -.43 : .39,y:1,sprint:true});
+        }
+        assert.ok(shoot(g,true,who));
+        run(turn%3===0 ? .49 : .12);
+        assert.ok(shoot(g,false,who));
+      } else until(()=>g.phase==='gather');
+      if (!m.free) for (const id of m.seats) if (id!==who) shoot(g,true,id);
+      until(()=>g.phase==='shot');
+      for (const id of m.seats) if (id!==who) shoot(g,false,id);
+      const defend=Object.fromEntries(m.seats.map(id=>[id,{box:true}]));
+      if (!g.flight.made) step(g,defend,.47,inspect);
+      until(()=>g.phase==='live' || g.phase==='over');
+    }
+    console.log('Checked',bots,'bots through frame',frame,'shooters',[...shooters]);
+  }
+  assert.ok([7,4,15,22].every(id=>shooters.has(id)));
+  console.log('PASS',{frames:frame,playerPairs,deepest,shots:releases.length});
+  process.exit(0);
+}
+
 // Try every hand change against a live defender with all six rigs.
 // Follow the movement into a pull-up or a box out and the loose ball.
 // Follow each pair of dribbles through the first steps of the drive.
