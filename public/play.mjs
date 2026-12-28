@@ -3,7 +3,10 @@ import { createGame, step, shoot, dunk, pass, crossover, targets, warmup, incomi
 import { possession } from './possession.mjs';
 import { drawMap } from './map.mjs';
 import { createAudio } from './audio.mjs';
-import { initialMode, route, navigate } from './navigation.mjs';
+import { setupLineup } from './lineup.mjs';
+import { initialMode, isLive, route, navigate, readDuel, writeDuel } from './navigation.mjs';
+import { games } from './pickup.mjs';
+import { defending, setupMatch, matchHud, matchMenu } from './pickup-ui.mjs';
 import { practiceRuns, showChart } from './practice.mjs';
 import { recordPossession, courtside } from './replay.mjs';
 import { setupRoster } from './roster.mjs';
@@ -29,6 +32,7 @@ const stick = byId('stick');
 const dishes = [...arena.querySelectorAll('.dish')];
 const clockLine = arena.querySelector('.clock-line');
 const meter = byId('charge');
+let meterSide=1;
 const zone = meter.querySelector('.green-zone');
 const marker = meter.querySelector('i');
 const timing = byId('timing');
@@ -107,10 +111,10 @@ function labelSpace(x,y,w,top,bottom,avoid) {
   return spot;
 }
 
-function updateHud(game, locate, w, h, ready) {
+function updateHud(game, locate, w, h, ready, guard) {
   const p = getPlayer(game);
   const active = game.phase === 'live';
-  const gathering = game.phase === 'gather' && !game.dunk;
+  const gathering = game.phase === 'gather' && !game.dunk && !defending(game);
   const finish=game.dunk ?? '';
   if (arena.dataset.dunk!==finish) arena.dataset.dunk=finish;
   const hand=p.hand>0 ? 'right' : 'left';
@@ -118,9 +122,9 @@ function updateHud(game, locate, w, h, ready) {
   if (arena.dataset.phase!==game.phase) arena.dataset.phase=game.phase;
   if (arena.dataset.hand!==hand) arena.dataset.hand=hand;
   updateCalls(game,active);
-  cross.hidden = !active;
-  cross.disabled = !!game.cross || game.time<p.nextCross;
-  if (game.practice) {
+  if (game.match) {
+    matchHud(game,ready,guard);
+  } else if (game.practice) {
     const {made,shots} = game.practice;
     const counter=byId('made');
     const tally=made+' / '+shots;
@@ -136,15 +140,19 @@ function updateHud(game, locate, w, h, ready) {
     clockLine.style.transform = 'scaleX('+game.clock/duration+')';
     score.classList.toggle('urgent',game.clock<2);
   }
-  shot.classList.toggle('winding',gathering || !!game.shootOnCatch);
-  shot.hidden = !active && !gathering && !incoming(game);
   const close=active ? game.range<=1.65 : gathering && game.atRim && game.meter<.32;
-  showText(shotLabel,close ? 'Layup' : 'Shoot');
-  const release=close && gathering && !game.released && game.practice;
-  showText(shotHelp,release ? 'Release' : close ? 'Tap' : 'Hold');
-  byId('pass-options').hidden = !active;
-  guide.hidden = !active || (game.practice && !ready);
-  if (active) {
+  if (!game.match) {
+    cross.hidden = !active;
+    cross.disabled = !!game.cross || game.time<p.nextCross;
+    shot.classList.toggle('winding',gathering || !!game.shootOnCatch);
+    shot.hidden = !active && !gathering && !incoming(game);
+    showText(shotLabel,close ? 'Layup' : 'Shoot');
+    const release=close && gathering && !game.released && game.practice;
+    showText(shotHelp,release ? 'Release' : close ? 'Tap' : 'Hold');
+    guide.hidden = !active || (game.practice && !ready);
+  }
+  byId('pass-options').hidden = !active || !!game.match;
+  if (active && !game.match) {
     const surname = p.name.split(' ').at(-1);
     if (!guide.hidden) showText(byId('tip'),ready ? (game.finisher ? 'Choose a player and dunk' : game.practice ? 'No clock · Move to start' : 'Move to start') :
       '#'+p.id+' '+surname+'  ·  '+(game.cross ? 'Crossover' : game.range<=1.65 ? 'Tap for a layup' :
@@ -211,15 +219,28 @@ function updateHud(game, locate, w, h, ready) {
   }
   // A tap at the rim is a finish. Holding through the tap window turns
   // the attempt into a timed jumper and brings the meter into view.
+  const startingMeter=meter.hidden;
   meter.hidden = !gathering || game.released || close;
   if (!meter.hidden) {
     const [x,y] = locate(p,1.44);
-    meter.style.left = clamp(x+Math.min(96,w*.18),28,w-28)+'px';
+    const gap=Math.min(96,w*.18);
+    // Keep the meter on the same side for the whole shot, even if a
+    // defender crosses the shooter's line during the gather.
+    if (startingMeter) {
+      meterSide=1;
+      if (game.match) {
+        const guards=game.players.filter(q=>q!==p).map(q=>locate(q,1.44));
+        const space=u=>Math.min(u-28,w-u-28,...guards.map(([a,b])=>Math.hypot(u-a,y-b)));
+        if (space(x-gap)>space(x+gap)) meterSide=-1;
+      }
+    }
+    meter.style.left = clamp(x+meterSide*gap,28,w-28)+'px';
     meter.style.top = clamp(y,h*.31,h*.68)+'px';
     zone.style.bottom = game.sweet[0]*100+'%';
     zone.style.height = (game.sweet[1]-game.sweet[0])*100+'%';
     marker.style.bottom = 'calc('+game.meter*100+'% - 2px)';
   }
+  if (game.match) return;
   timing.hidden = !game.timing || !!game.practice;
   if (game.timing && !game.practice) {
     showText(timing,game.timing === 'Green' ? 'Perfect release' : game.timing);
@@ -230,6 +251,22 @@ function updateHud(game, locate, w, h, ready) {
 export function setupPlay(viewer) {
   const boardTitle = 'Next Read · Read board';
   const sessions = practiceRuns();
+  const matches = new Map();
+  const gameLinks = document.querySelectorAll('[data-game]');
+  function updateLinks(mode) {
+    for (const button of gameLinks) {
+      const key=button.dataset.game;
+      const onBoard=!arena.contains(button);
+      button.hidden=!onBoard && key===mode;
+      const resume=matches.has(key);
+      const quick=button.parentElement.id==='ready-tools';
+      const text=(resume && !quick ? 'Resume ' : onBoard ? 'Play ' : '')+games[key];
+      showText(button.querySelector('span') ?? button,text);
+      if (quick) button.setAttribute('aria-label',(resume ? 'Resume ' : 'Play ')+
+        (key==='21' ? 'Game of 21 with three players' : 'one-on-one'));
+      button.toggleAttribute('data-resume',resume);
+    }
+  }
   const matchup = () => document.querySelector('input[name=trait]:checked').value;
   const panel = byId('run-panel');
   const playerButton = byId('open-roster');
@@ -252,7 +289,8 @@ export function setupPlay(viewer) {
 
   let game, pivot, beforePause, frame, last, lastPaint, fallback, returnUrl;
   let tape, progress, running;
-  let practice = false, opener;
+  let practice = false, opener, currentMode, guardPointer=null;
+  let duel=readDuel(route());
   const cleanButton = byId('court-only');
   function courtOnly(on) {
     arena.classList.toggle('clean',on);
@@ -271,7 +309,7 @@ export function setupPlay(viewer) {
     playback.hidden = s!=='replay';
     if (s==='paused') byId('view-buttons').prepend(playerButton);
     else if (s==='ready' || s==='over') byId('ready-tools').prepend(playerButton);
-    for (const el of [byId('run-score'), byId('pass-options'), arena.querySelector('.game-tools'), shot, cross, stick, calls, lineup]) {
+    for (const el of [byId('run-score'), byId('match-score'), byId('pass-options'), arena.querySelector('.game-tools'), shot, cross, stick, calls, lineup]) {
       el.inert = s==='over' || s==='paused';
     }
   };
@@ -306,7 +344,7 @@ export function setupPlay(viewer) {
     byId('radar').hidden = !live3D;
     byId('game-camera').hidden = !live3D;
     byId('open-roster').hidden = !live3D;
-    updateHud(game,locate,w,h,state()==='ready');
+    updateHud(game,locate,w,h,state()==='ready',guardPointer!==null || keys.has('KeyX'));
   }
 
   function review(now) {
@@ -355,9 +393,10 @@ export function setupPlay(viewer) {
 
   function clearInput() {
     if (game?.shootOnCatch) shoot(game,false);
+    if (defending(game)) shoot(game,false);
     keys.clear();
     moveX = moveY = 0;
-    joystick = held = null;
+    joystick = held = guardPointer = null;
     stick.firstElementChild.style.transform = '';
   }
   function showMenu(done) {
@@ -374,17 +413,22 @@ export function setupPlay(viewer) {
       details(game.practice.shots>0);
     }
     byId('resume').hidden = done;
-    byId('photo-mode').hidden = !practice || done || !viewer.available();
+    byId('next-duel').hidden = !done || currentMode!=='1x1';
+    byId('photo-mode').hidden = (!practice && !game.match) || done || !viewer.available();
     byId('watch').hidden = !done || byId('game-camera').hidden || !tape?.duration;
-    byId('replay').textContent = done ? 'Play again' : 'Restart';
-    byId('play-summary').textContent = practice ? 'Sunset Park · 3×3 practice' : done ?
-      (startScore[0]+game.points)+' – '+startScore[1]+'  ·  '+game.passes+' '+(game.passes===1?'pass':'passes') :
-      'Sunset Park · '+clockText(game.clock)+'s left';
-    byId('play-result').textContent = done ? game.result : 'Paused';
-    byId('play-detail').textContent = practice ?
-      (arena.classList.contains('clean') ? 'The shot meter stays on. Press H or tap the court to restore the controls.' :
-        'Play as long as you like. Visit the read board or try the challenge and come back to this run.') :
-      done ? game.detail : 'Hold Shoot and release in the green zone. Tap near the rim for a layup.';
+    cleanButton.hidden = done || currentMode==='play';
+    if (game.match) matchMenu(game,done);
+    else {
+      byId('replay').textContent = done ? 'Play again' : 'Restart';
+      byId('play-summary').textContent = practice ? 'Sunset Park · 3×3 practice' : done ?
+        (startScore[0]+game.points)+' – '+startScore[1]+'  ·  '+game.passes+' '+(game.passes===1?'pass':'passes') :
+        'Sunset Park · '+clockText(game.clock)+'s left';
+      byId('play-result').textContent = done ? game.result : 'Paused';
+      byId('play-detail').textContent = practice ?
+        (arena.classList.contains('clean') ? 'The shot meter stays on. Press H or tap the court to restore the controls.' :
+          'Play as long as you like. Visit the read board or try the challenge and come back to this run.') :
+        done ? game.detail : 'Hold Shoot and release in the green zone. Tap near the rim for a layup.';
+    }
     byId(done ? 'replay' : 'resume').focus({preventScroll:true});
   }
   const down = (a,b) => Number(keys.has(a) || keys.has(b));
@@ -392,7 +436,7 @@ export function setupPlay(viewer) {
     const elapsed = Math.max(0,(now-last)/1000);
     // On waking from device sleep skip the inactive wall time. A practice
     // player should never have to wait for minutes of missed steps.
-    const dt = practice ? Math.min(elapsed,.25) : elapsed;
+    const dt = practice || game.match ? Math.min(elapsed,.25) : elapsed;
     last = Math.max(last,now);
     if (state()==='ready') {
       if (!reducedMotion.matches) warmup(game,dt);
@@ -403,11 +447,19 @@ export function setupPlay(viewer) {
       x:moveX+down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),
       y:moveY+down('KeyW','ArrowUp')-down('KeyS','ArrowDown'),
       sprint:keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(moveX,moveY)>.93,
+      guard:guardPointer!==null || keys.has('KeyX'),
     },dt,tape?.record);
     audio.update(game);
   }
   function loop(now) {
     if (!active()) return;
+    // The lineup covers the court. Hold the bounce and skip the expensive
+    // scene render while the player studies the two rosters.
+    if (picker.open) {
+      last=lastPaint=now;
+      frame=requestAnimationFrame(loop);
+      return;
+    }
     advance(now);
     if (now-lastPaint>=(state()==='ready'?31:12) || game.phase==='over') {
       render(Math.max(0,(now-lastPaint)/1000));
@@ -429,8 +481,11 @@ export function setupPlay(viewer) {
     clearInput();
     audio.stop();
     // Unlimited sessions never retain a growing replay history.
-    tape = practice ? null : recordPossession();
-    game = saved?.game ?? createGame(matchup(),{practice,finisher});
+    tape = currentMode==='play' ? recordPossession() : null;
+    const one=currentMode==='1x1';
+    game = saved?.game ?? createGame(matchup(),{mode:currentMode,finisher,duel:one ? duel : undefined});
+    byId('choose-duel').hidden=!one;
+    byId('next-duel').hidden=true;
     const close=game.finisher!==null;
     dunkStart.hidden=!practice;
     showText(dunkStart.querySelector('span'),close ? 'Arc' : 'Dunks');
@@ -441,12 +496,15 @@ export function setupPlay(viewer) {
     }
     const url=route();
     const before=url.href;
+    writeDuel(url,one ? game.match.ids : null);
     if (close) url.searchParams.set('finisher',game.finisher);
     else url.searchParams.delete('finisher');
     if (url.href!==before) navigate(url);
-    arena.dataset.mode = practice ? '3x3' : 'play';
-    arena.setAttribute('aria-label',practice ? '3×3 practice' : 'Play possession');
-    score.hidden = practice;
+    arena.dataset.mode = currentMode;
+    arena.setAttribute('aria-label',games[currentMode] ?? (practice ? '3×3 practice' : 'Play possession'));
+    setupMatch(game);
+    updateLinks(currentMode);
+    score.hidden = practice || !!game.match;
     byId('run-score').hidden = !practice;
     const label = practice ? '6.4s challenge' : sessions.has(matchup()) ? 'Resume 3×3' : '3×3 practice';
     byId('quick-run').querySelector('span').textContent = label;
@@ -457,7 +515,7 @@ export function setupPlay(viewer) {
       high = saved.high;
       cameraLabel();
       courtOnly(saved.clean);
-      if (game.phase==='gather' && !game.dunk) shoot(game,false);
+      if (game.phase==='gather' && !game.dunk && !defending(game)) shoot(game,false);
       audio.unlock();
       return run('playing');
     }
@@ -480,7 +538,7 @@ export function setupPlay(viewer) {
   function pause() {
     if (state()==='paused') {
       audio.unlock();
-      if (game.phase==='gather' && !game.dunk) shoot(game,false);
+      if (game.phase==='gather' && !game.dunk && !defending(game)) shoot(game,false);
       run(beforePause);
     } else if (active()) {
       // A pause can arrive between two paints. Freeze the court and HUD
@@ -502,6 +560,20 @@ export function setupPlay(viewer) {
     if (!practice || !active() || state()!=='ready') return;
     reset(false,null,id);
   }
+  const picker=setupLineup(viewer,ids=>{
+    duel=ids;
+    courtOnly(false);
+    reset();
+  });
+  function chooseDuel() {
+    // Only at the check or final score. A player change always starts a
+    // fresh match and cannot discard a live score from Pause.
+    if (currentMode!=='1x1' || !['ready','over'].includes(state()) || picker.open) return;
+    clearInput();
+    picker.show(game.match.ids);
+    render(0);
+  }
+  byId('choose-duel').onclick=byId('next-duel').onclick=chooseDuel;
   dunkStart.onclick=()=>choosePlayer(game.finisher ? null : game.owner);
   for (const button of lineup.children) button.onclick=()=>choosePlayer(Number(button.dataset.player));
   const roster = setupRoster({viewer,choosePlayer,onExit() {
@@ -517,7 +589,7 @@ export function setupPlay(viewer) {
     }
   }});
   function showRoster(photo=false) {
-    if ((photo && !practice) || byId('open-roster').hidden || !viewer.available()) return;
+    if ((photo && !practice && !game.match) || byId('open-roster').hidden || !viewer.available()) return;
     const livePhoto=photo && state()==='playing';
     if (state()==='playing') pause();
     if (!['ready','paused'].includes(state())) return;
@@ -531,7 +603,7 @@ export function setupPlay(viewer) {
   byId('open-roster').onclick=()=>showRoster();
   byId('photo-mode').onclick=()=>showRoster(true);
   function dish(index) {
-    if (!active() || game.phase!=='live') return;
+    if (!active() || game.match || game.phase!=='live') return;
     const target = Number(dishes[index].dataset.target);
     begin();
     pass(game,target);
@@ -542,7 +614,7 @@ export function setupPlay(viewer) {
     callPlay(game,kind);
   }
   function crossOver() {
-    if (!active() || game.phase!=='live') return;
+    if (!active() || defending(game) || game.phase!=='live') return;
     begin();
     crossover(game);
   }
@@ -563,26 +635,30 @@ export function setupPlay(viewer) {
     held = null;
   }
 
-  function keepPractice() {
-    if (!practice || !game) return;
+  function keepRun() {
+    if (!game || (!practice && !game.match)) return;
     if (state()==='playing' || (state()==='paused' && beforePause==='playing')) {
       clearInput();
-      sessions.keep(game,pivot,high,arena.classList.contains('clean'));
+      const clean=arena.classList.contains('clean');
+      if (game.match) matches.set(currentMode,{game,pivot,high,clean});
+      else sessions.keep(game,pivot,high,clean);
     }
   }
 
-  function startRun(free, inspect = false, finisher = null) {
-    keepPractice();
-    practice = free;
-    document.title = practice ? 'Next Read · 3×3 practice' : 'Next Read · 6.4s challenge';
-    cleanButton.hidden = !practice;
+  function startRun(mode, inspect = false, finisher = null) {
+    keepRun();
+    currentMode=mode;
+    practice = mode==='3x3';
+    document.title = 'Next Read · '+(games[mode] ?? (practice ? '3×3 practice' : '6.4s challenge'));
     courtOnly(false);
     const url = new URL(returnUrl);
-    url.searchParams.set('mode',practice ? '3x3' : 'play');
+    url.searchParams.set('mode',mode);
     navigate(url);
-    reset(inspect, practice ? sessions.take(matchup()) : null,finisher);
+    const saved=practice ? sessions.take(matchup()) : matches.get(mode);
+    matches.delete(mode);
+    reset(inspect,saved,finisher);
   }
-  async function enter(free) {
+  async function enter(mode) {
     if (arena.open) return;
     // The native close event is queued. A fast return can arrive first.
     if (game) restoreBoard();
@@ -592,25 +668,29 @@ export function setupPlay(viewer) {
     await viewer.initialized;
     if (arena.open) return;
     returnUrl = route();
-    const inspect = returnUrl.searchParams.get('view')==='players';
+    writeDuel(returnUrl,null);
+    const view=returnUrl.searchParams.get('view');
+    const inspect=view==='players';
     const id=Number(returnUrl.searchParams.get('finisher'));
     returnUrl.searchParams.delete('finisher');
-    if (inspect) returnUrl.searchParams.delete('view');
+    if (inspect || view==='matchup') returnUrl.searchParams.delete('view');
     if (initialMode(returnUrl)!=='practice') returnUrl.searchParams.set('mode','compare');
-    opener = byId(free ? 'open-run' : 'launch');
+    opener = document.querySelector('main [data-game="'+mode+'"]') ?? byId(mode==='3x3' ? 'open-run' : 'launch');
     arena.showModal();
     viewer.enter();
-    startRun(free,inspect,free && [7,11,22].includes(id) ? id : null);
+    startRun(mode,inspect,mode==='3x3' && [7,11,22].includes(id) ? id : null);
+    if (view==='matchup' && mode==='1x1') chooseDuel();
     byId('opening').hidden = true;
   }
   function restoreBoard() {
     if (!game || arena.open) return;
     cancelAnimationFrame(frame);
     roster.exit();
-    keepPractice();
+    keepRun();
     clearInput();
     game = null;
     updateBoardButton();
+    updateLinks();
     audio.stop();
     viewer.leave();
     document.title=boardTitle;
@@ -618,16 +698,20 @@ export function setupPlay(viewer) {
     opener.focus({preventScroll:true});
   }
   arena.addEventListener('close',restoreBoard);
-  arena.addEventListener('cancel',e => {
+  function cancelView(e) {
     if (active()) { e.preventDefault(); pause(); }
     else if (state()==='replay') { e.preventDefault(); finishReview(); }
     else if (state()==='roster' || state()==='photo') { e.preventDefault(); roster.exit(); }
-  });
-  byId('launch').onclick = () => enter(false);
-  byId('open-run').onclick = () => enter(true);
-  byId('quick-run').onclick = byId('change-run').onclick = () => startRun(!practice);
+  }
+  arena.addEventListener('cancel',cancelView);
+  byId('launch').onclick = () => enter('play');
+  byId('open-run').onclick = () => enter('3x3');
+  for (const button of gameLinks) {
+    button.onclick=()=>arena.open ? startRun(button.dataset.game) : enter(button.dataset.game);
+  }
+  byId('quick-run').onclick = byId('change-run').onclick = () => startRun(practice ? 'play' : '3x3');
   for (const id of ['leave-game','back-to-board','quick-board']) byId(id).onclick = () => arena.close();
-  byId('pause-game').onclick = byId('resume').onclick = pause;
+  byId('match-score').onclick = byId('pause-game').onclick = byId('resume').onclick = pause;
   byId('run-score').onclick = () => {
     if (!active() || !practice) return;
     pause();
@@ -679,7 +763,17 @@ export function setupPlay(viewer) {
     };
     button.onclick=e=>{ if (!e.detail) finish(style); };
   }
-  cross.onclick = crossOver;
+  cross.onpointerdown = e => {
+    if (!game?.match || e.button!==0 || !active()) return;
+    e.preventDefault();
+    if (!defending(game) && game.phase==='live') return crossOver();
+    guardPointer=e.pointerId;
+    cross.setPointerCapture(e.pointerId);
+  };
+  cross.onlostpointercapture=cross.onpointerup=e=>{
+    if (guardPointer===e.pointerId) guardPointer=null;
+  };
+  cross.onclick = e => { if (!game?.match || !e.detail) crossOver(); };
   screenCall.onclick = () => call('screen');
   cutCall.onclick = () => call('cut');
   // Mouse/touch actions must leave Space available for the next shot.
@@ -689,7 +783,11 @@ export function setupPlay(viewer) {
 
   const movement = ['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
   window.addEventListener('keydown',e => {
-    if (!arena.open || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (!arena.open || picker.open || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.code==='KeyM' && !e.repeat) return chooseDuel();
+    // Handle Escape before native dialog dismissal, including rapid
+    // returns from the roster or a replay with no new pointer activity.
+    if (e.key==='Escape') return e.repeat ? e.preventDefault() : cancelView(e);
     if (state()==='roster' || state()==='photo') return roster.key(e);
     if (e.code==='KeyF' && !e.repeat) return showRoster(true);
     if (e.code==='KeyV' && !e.repeat) return showRoster();
@@ -701,7 +799,7 @@ export function setupPlay(viewer) {
     }
     if (e.code==='KeyP' && !e.repeat) return pause();
     if (!active()) return;
-    if (practice && e.code==='KeyH' && !e.repeat) {
+    if ((practice || game.match) && e.code==='KeyH' && !e.repeat) {
       return courtOnly(!arena.classList.contains('clean'));
     }
     if (e.target===shot && e.code==='Enter') {
@@ -776,6 +874,6 @@ export function setupPlay(viewer) {
     stick.firstElementChild.style.transform = '';
   };
   const mode = initialMode();
-  if (mode==='play' || mode==='3x3') enter(mode==='3x3');
+  if (isLive(mode)) enter(mode);
   else document.title = boardTitle;
 }

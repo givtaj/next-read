@@ -10,6 +10,9 @@ const angle=(p,q)=>atan2(q.x-p.x,q.y-p.y);
 const turn=t=>atan2(sin(t),cos(t));
 const distance=(p,q)=>hypot(q.x-p.x,q.y-p.y);
 const tendencies={
+  7:  {read:.081,commit:.82,   slide:4.15, sprint:5.74},
+  11: {read:.083,commit:.89,   slide:4.08, sprint:5.71},
+  22: {read:.089,commit:.79,   slide:4.01, sprint:5.62},
   4:  {read:.072,commit:1,     slide:4.22, sprint:5.82},
   15: {read:.087,commit:.82,   slide:4.03, sprint:5.63},
   32: {read:.101,commit:.67,   slide:3.76, sprint:5.38},
@@ -88,13 +91,23 @@ function contain(g,p,h,hoop,plan,style) {
     p.pursuit=null;
     return;
   }
-  const chase=g.phase==='live' && inward>-.32 && recover(g,p,h);
+  // After conceding a finish in 1×1, stay square on a straight drive
+  // and stop retreating at the paint. A fake or a step to the side
+  // still turns the defender's hips and opens a path past him.
+  const anchor=p.id===32 && g.match?.mode==='1x1';
+  const protect=(anchor && g.match.lastBasket!=='arc' || g.match?.lastBasket==='rim') && h.id===g.match.human &&
+    !g.match.clear && behind>.62 && abs(dx*c-dy*s)<.86 && !g.cross;
+  if (protect) {
+    p.pursuit=null;
+    plan.protect=true;
+  }
+  const chase=g.phase==='live' && !protect && inward>-.32 && recover(g,p,h);
   if (chase) {
     Object.assign(plan,{role:lead>.55 ? 'drop' : 'pursuit',velocity:chase,accel:21});
     return;
   }
   const recovering=p.fake || (speed>2.54 && lead<.28) || gap>2.5;
-  const depth=min(.82*distance(h,hoop),1.55);
+  const depth=protect ? min(anchor ? 2.62 : 2.05,max(.86,distance(h,hoop)-3.21)) : min(.82*distance(h,hoop),1.55);
   // Missed on the first step? Run for the hip and turn square again
   // when level. The guard has to cover the distance he gave away.
   const trail=gap>1 && lead<.34 && speed>2.83 && inward>1.82;
@@ -106,6 +119,56 @@ function contain(g,p,h,hoop,plan,style) {
   Object.assign(plan,{role:recovering ? 'recover' : 'contain',
     x:h.x+along*s+side*c+h.vx*.085,y:h.y+along*c-side*s+h.vy*.085,
     pace:recovering ? style.sprint : 3.8,accel:recovering ? 20.7 : 25});
+}
+
+// In individual games there's no weak-side assignment. The human can
+// slide manually or ask to track the ball handler by holding Guard.
+export function guardBall(g,h,hoop,input) {
+  const m=g.match;
+  if (m.free) return;
+  // Everyone in 21 plays for their own rebound. The nearer defender
+  // pressures the dribble and the other hunts the carom from the lane.
+  // Switch only when beaten to avoid two guards trading places every step.
+  if (m.mode==='21') {
+    const guards=g.players.filter(p=>p!==h);
+    const cost=p=>distance(p,h)-(p.id===m.primary ? .86 : 0)-(p.id===m.human && input.guard ? 1 : 0);
+    m.primary=cost(guards[0])<cost(guards[1]) ? guards[0].id : guards[1].id;
+  }
+  for (const p of g.players) {
+    if (p===h) continue;
+    const plan=p.defense={role:'contain',face:angle(p,h),pace:3.8,accel:23};
+    const human=p.id===m.human;
+    const {x=0,y=0}=input;
+    if (human && (!input.guard || Math.hypot(x,y)>.1)) {
+      p.fake=p.pursuit=null;
+      const speed=(m.hands ? 3.42 : input.sprint ? 6.65 : 4.65)/max(1,hypot(x,y));
+      plan.velocity={x:x*speed,y:y*speed};
+    } else if (m.primary && m.clear && distance(h,hoop)<3.86) {
+      // Give a rebounder a path out of the paint, then meet him on
+      // the way back in. Manual movement always overrides tracking.
+      p.fake=p.pursuit=null;
+      plan.x=p.id===m.primary ? -2.05 : 2.05;
+      plan.y=-1.93;
+    } else if (m.primary && p.id!==m.primary && !human) {
+      p.fake=p.pursuit=null;
+      const d=distance(h,hoop);
+      const angleIn=angle(h,hoop);
+      const s=sin(angleIn),c=cos(angleIn);
+      const depth=min(d*.5,2.15);
+      const width=1.13+1.04*ease((d-1.6)/4.3);
+      const wing=sign((p.x-hoop.x)*c-(p.y-hoop.y)*s) || 1;
+      plan.x=hoop.x-s*depth+wing*c*width;
+      plan.y=min(-1.32,hoop.y-c*depth-wing*s*width);
+      plan.pace=4.4;
+    } else {
+      contain(g,p,h,hoop,plan,tendencies[p.id]);
+    }
+    if (human && m.hands) {
+      plan.role='closeout';
+      plan.hand=sign(h.x-p.x)||1;
+      plan.pace=min(3.42,plan.pace);
+    }
+  }
 }
 
 // Pick one low defender and keep that assignment through the gather.

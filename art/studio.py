@@ -152,11 +152,65 @@ def attach(mesh, model, actor):
                 shape.data[index].co += delta
 
 
+def changes(states):
+    """Hold each value until a cut, with keys on both sides of the cut."""
+    yield 1, states[0]
+    for i in range(1,len(states)):
+        if states[i]!=states[i-1]:
+            if i>1:
+                yield i, states[i-1]
+            yield i+1, states[i]
+
+
+def alternate_kit(mesh, gold):
+    """Only Bell switches to gold for 21. Keep the red materials shared by
+    his teammates unchanged and preserve the original print and cloth."""
+    for slot,source in enumerate(mesh.data.materials):
+        red,green,blue,_ = source.diffuse_color
+        if source.get('surface') not in (1,7,12) or red<=3*green or red<=2*blue:
+            continue
+        mat = source.copy()
+        mesh.data.materials[slot] = mat
+        mat['alternate'] = True
+        tree = mat.node_tree
+        base = tree.nodes['Principled BSDF'].inputs['Base Color']
+        ink = None
+        if base.is_linked:
+            # Flip the print from white to navy on the gold jersey.
+            print_mix = base.links[0].from_node
+            base = print_mix.inputs[1]
+            print_color = print_mix.inputs[2]
+            ink = tree.nodes.new('ShaderNodeMixRGB')
+            ink.location = (-640,60)
+            ink.inputs[2].default_value = (.039,.101,.224,1)
+            tree.links.new(print_color.links[0].from_socket,ink.inputs[1])
+            tree.links.new(ink.outputs[0],print_color)
+        weight = min(1.,red*1.86)
+        alternate = (.009,.025,.075,1) if red<.22 else (weight,.559*weight,.019*weight,1)
+        for frame,enabled in changes(gold):
+            base.default_value = alternate if enabled else source.diffuse_color
+            base.keyframe_insert(data_path='default_value',frame=frame)
+            mat.diffuse_color = base.default_value
+            mat.keyframe_insert(data_path='diffuse_color',frame=frame)
+            if ink:
+                ink.inputs[0].default_value = float(enabled)
+                ink.inputs[0].keyframe_insert(data_path='default_value',frame=frame)
+
+
 def pose_player(rig, model, mesh, frames):
     actor, parents = skeleton(model,rig)
     attach(mesh,model,actor)
     number = str(model.number)
-    anchors = [f['anchors'][number] for f in frames]
+    visible = [number in f['anchors'] for f in frames]
+    gold = [model.number==f.get('gold') for f in frames]
+    if any(gold):
+        alternate_kit(mesh,gold)
+    # The game emits no palette for players off the court. Hold the
+    # last valid pose while hidden so every rig stays editable.
+    samples = []
+    for frame,active in zip(frames,visible):
+        samples.append(frame if active else samples[-1])
+    anchors = [f['anchors'][number] for f in samples]
     facial = Action(mesh.data.shape_keys,'Expression '+number)
     for i,channel in enumerate(('Blink','Breath')):
         facial.track(f'key_blocks["{channel}"].value',[(v[i+4],) for v in anchors])
@@ -178,7 +232,12 @@ def pose_player(rig, model, mesh, frames):
             matrices = frame['matrices']
             prev = palette(matrices,model.parts[parent]).inverted() if parent else inv[i]
             return reverse @ prev @ palette(matrices,model.parts[key]) @ rest
-        action.samples([basis(i,frame) for i,frame in enumerate(frames)],bone.path_from_id()+'.')
+        action.samples([basis(i,frame) for i,frame in enumerate(samples)],bone.path_from_id()+'.')
+    for frame,active in changes(visible):
+        for obj in (actor,mesh):
+            obj.hide_viewport = obj.hide_render = not active
+            for prop in ('hide_viewport','hide_render'):
+                obj.keyframe_insert(data_path=prop,frame=frame)
 
 
 def add_camera(name,eye,aim,lens):

@@ -65,11 +65,12 @@ export function setupRoster({viewer, onExit, choosePlayer}) {
       players:[{...p,x:2.55,y:-5.75,vx:0,vy:0,jump:0,stride:0,
         action:'portrait',progress:0,hand:1}],
     };
-    const offense = p.team==='offense';
+    const offense = (p.club ?? p.team)==='offense';
     atRim.hidden=!canStart || !offense;
     const [first,lastName] = p.name.split(' ');
     stage.classList.toggle('defense',!offense);
-    byId('team-name').textContent = offense ? 'Tide' : 'Flare';
+    stage.classList.toggle('gold',!!p.gold);
+    byId('team-name').textContent = offense ? 'Tide' : p.gold ? 'Flare · Gold' : 'Flare';
     byId('player-number').textContent = '#'+p.id;
     byId('first-name').textContent = first;
     byId('last-name').textContent = lastName;

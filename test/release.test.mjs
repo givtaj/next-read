@@ -13,7 +13,7 @@ test('a fresh launch starts untimed, while existing deep links keep their mode',
   for (const suffix of ['', '?mode=3x3','?mode=bad','#mode=play']) {
     assert.equal(initialMode(route(root+suffix)),'3x3');
   }
-  for (const mode of ['play','practice','compare','3x3']) {
+  for (const mode of ['play','practice','compare','3x3','1x1','21']) {
     const url=root+'?mode='+mode+'&view=players';
     assert.equal(initialMode(route(url)),mode);
     assert.equal(link(route(url),root),url);
@@ -23,7 +23,7 @@ test('a fresh launch starts untimed, while existing deep links keep their mode',
 test('the offline game can switch modes without changing the file path or query', () => {
   for (const file of ['file:///Next%20Read.html','file:///C:/Example/Game.html?ref=demo']) {
     let path=file;
-    for (const mode of ['compare','practice','play','3x3']) {
+    for (const mode of ['compare','practice','play','1x1','21','3x3']) {
       const url=route(path);
       url.searchParams.set('mode',mode);
       if (mode==='3x3') url.searchParams.set('view','players');

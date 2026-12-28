@@ -2,9 +2,11 @@
 // is a different exercise. Nothing in this simulation samples its probabilities.
 import { possession } from './possession.mjs';
 import { createChart, recordAttempt } from './practice.mjs';
+import { createMatch, beyondArc, checkBall, takeBall, scoreAttempt, stoppedAtRim } from './pickup.mjs';
+import { attack, chaseMiss } from './pickup-ai.mjs';
 import { footwork, stance, scaleOf } from './motion.mjs';
 import { liveSide, separate, clearSteps, challenge, contestRoom, shadeLane, boxOut } from './contact.mjs';
-import { readFloor } from './defense.mjs';
+import { readFloor, guardBall } from './defense.mjs';
 import { readOffense, leadPass, highPass, turnCorner } from './offense.mjs';
 export { callPlay } from './offense.mjs';
 import { gravity, radius, hand, place, spin, dribble, pickup, collect,
@@ -31,41 +33,56 @@ const arc = {7:[-.65,-8.89],11:[-5.67,-3.3],22:[5.53,-3.92],
 // Optional close start for practice. The two other attackers retain
 // their normal wing spacing and their defenders follow the assignment.
 const block = {7:[-.78,-3.69],4:[.658,-3.324]};
+const firstStepDelay = {11:1.55,22:2.1,15:1.4,32:3.1};
 const paintPower = { strong: 1.25, weak: .55, uncertain: .9 };
 const player = (g, id = g.owner) => g.players.find(p => p.id === id);
 
-export function createGame(trait = 'strong', { practice = false, finisher = null } = {}) {
+export function createGame(trait = 'strong', { mode, practice = mode==='3x3', finisher = null, duel } = {}) {
   if (!Object.hasOwn(paintPower, trait)) throw new RangeError('Unknown rim protection');
-  const { players, clock } = possession(trait);
+  if (duel!==undefined && mode!=='1x1') throw new RangeError('Lineups are for 1×1');
+  const match=mode && mode!=='play' && mode!=='3x3' ? createMatch(mode,duel) : null;
+  if (match && practice) throw new RangeError('Choose practice or a match');
   if (finisher!==null && (!practice || ![7,11,22].includes(finisher))) {
     throw new RangeError('Choose an offensive player for 3×3 dunk practice');
   }
-  const owner=finisher ?? 7;
+  const game = {
+    chart: practice ? createChart() : null,
+    practice: practice ? { shots:0, made:0 } : null,
+    match, finisher, trait, time:0, passes:0, bounces:0, crosses:0,
+  };
+  startPossession(game,match?.human ?? finisher ?? 7);
+  return game;
+}
+
+function startPossession(game,owner) {
+  const {practice,match,finisher}=game;
+  const {players,clock}=possession(game.trait);
+  Object.assign(game,{
+    players:match ? players.filter(p=>match.ids.includes(p.id)) : players,
+    owner, dunk:null, rimAt:undefined, clock:practice || match ? null : clock, phase:'live',
+    ball:{spin:0}, flight:null, board:null, meter:0, timing:'', points:0,
+    result:'', detail:'', dribble:0, pound:null, lastPass:-10, lastCatch:null,
+    cross:null, handleVelocity:null, layup:false, released:false,
+  });
   const guard=Number(Object.keys(assignment).find(id=>assignment[id]===owner));
-  for (const p of players) {
+  for (const p of game.players) {
     const slot=p.id===owner ? 7 : p.id===7 ? owner :
       p.id===guard ? 4 : p.id===4 ? guard : p.id;
     const start=finisher ? block[slot] ?? arc[slot] : arc[slot];
     const [x,y] = practice ? start : [(p.x-400)/50,(22-p.y)/50];
+    if (match) p.club=p.team;
     Object.assign(p, {
       x, y, vx: 0, vy: 0,
       stride: 0, jump: 0, action: 'idle', progress: 0, hand: 1, nextCross: 0,
     });
   }
-  const game = {
-    chart: practice ? createChart() : null, finisher, dunk:null,
-    players, trait, time: 0, clock:practice ? null : clock, phase: 'live', owner, passes: 0,
-    practice: practice ? { shots:0, made:0 } : null,
-    ball: { spin: 0 }, flight: null, meter: 0, timing: '', points: 0,
-    result: '', detail: '', dribble: 0, bounces:0, pound:null, lastPass: -10, cross: null, crosses: 0,
-  };
+  if (match) checkBall(game,owner);
   const handler = player(game);
-  for (const p of players) p.angle = bearing(p, p === handler ? hoop : handler);
+  for (const p of game.players) p.angle = bearing(p, p === handler ? hoop : handler);
   handler.action = 'dribble';
   place(game.ball, hand(handler, .44, .36, 1.02));
-  for (const p of players) p.motion = stance(p,game);
+  for (const p of game.players) p.motion = stance(p,game);
   shotWindow(game);
-  return game;
 }
 
 export function targets(g) {
@@ -78,27 +95,36 @@ export function targets(g) {
 function shotWindow(g) {
   const p = player(g);
   g.range = distance(p, hoop);
-  g.shotValue = Math.abs(p.x) > 6.48 || (p.y < -4.3 && g.range > 7) ? 3 : 2;
+  const deep=beyondArc(p,g.range);
+  g.shotValue = (deep ? 3 : 2) - (g.match ? 1 : 0);
+  if (g.match?.clear && deep && g.phase==='live') g.match.clear=false;
   g.coverage = 0;
   for (const d of g.players) {
     if (d.team !== 'defense') continue;
     const front = Math.cos(bearing(p, d) - bearing(p, hoop));
     const pressure = clamp((2.35-distance(p, d))/1.55, 0, 1) * (.78+.22*front);
     const help = d.id === 32 && g.range < 4.5;
-    const power = help ? paintPower[g.trait] : 1;
+    // The board's comparison switch never changes the pickup matchup.
+    const power = help ? paintPower[g.match ? 'strong' : g.trait] : 1;
     // A closeout that reaches the shooter late in the gather has less time
     // to get a hand up by the normal release, even at the same final distance.
     const delay = g.phase==='gather' ? (d.contestAt ?? g.time)-g.start : 0;
     const contest = 1-.56*clamp((delay-.16)/.22,0,1);
     g.coverage = Math.max(g.coverage, Math.min(1, pressure*power*contest));
   }
-  const halfWidth = clamp(.165 - g.range*.008 - g.coverage*.068, .06, .15);
+  const rangeBonus = g.match && p.id===11 && deep ? .019 : 0;
+  const halfWidth = clamp(.165 - g.range*.008 - g.coverage*.068 + rangeBonus, .06, .15);
   g.sweet = [.62 - halfWidth, .62 + halfWidth];
 }
 
 // A nearby defender with his weight in the lane takes a step toward the
 // feint. His momentum, the player's exit angle and contact decide the gap.
 export function crossover(g) {
+  if (g.match && (g.owner!==g.match.human || g.match.free)) return false;
+  return crossBall(g);
+}
+
+function crossBall(g) {
   const p = player(g);
   if (g.phase!=='live' || g.cross || g.time<p.nextCross) return false;
   const angle = bearing(p,hoop);
@@ -139,7 +165,12 @@ function windup(g, phase, action) {
 // Either finish is an explicit choice. A tap outside the paint cannot
 // commit a jumper, change the dribble hand or interrupt a pass.
 export function dunk(g, style) {
-  if (!finishes.includes(style) || !canDunk(g)) return false;
+  if (g.match && g.owner!==g.match.human) return false;
+  return startDunk(g,style);
+}
+
+function startDunk(g,style) {
+  if (!finishes.includes(style) || !canDunk(g,g.owner)) return false;
   windup(g,'gather','dunk');
   prepareDunk(g,player(g),style);
   return true;
@@ -182,6 +213,20 @@ export function incoming(g) {
 }
 
 export function shoot(g, down) {
+  if (g.match) {
+    if (g.phase==='over') return false;
+    if (g.owner!==g.match.human) {
+      if (g.match.free) return false;
+      if (down && g.phase!=='live' && g.phase!=='gather') return false;
+      g.match.hands=down;
+      return true;
+    }
+    if (g.match.clear) return false;
+  }
+  return shootBall(g,down);
+}
+
+function shootBall(g,down) {
   if (incoming(g)) {
     g.shootOnCatch = down;
     return true;
@@ -211,7 +256,7 @@ export function shoot(g, down) {
     // Round a baseline drive back into the lane. The last plant sends
     // the player along the court side of the glass, keeping the shooting
     // shoulder outside and leaving a clear line of sight to the rim.
-    const wrap=g.practice && g.atRim ?
+    const wrap=(g.practice || g.match) && g.atRim ?
       ease((Math.abs(p.x)-.39)/.73)*ease((-Math.sign(p.x)*p.vx-.74)/2.47) : 0;
     const drift=.058*p.vy+run*Math.cos(angle)-stopFade*fade;
     const arc=Math.max(-2.866,(-2.522-p.y-.073*p.vy)/.412);
@@ -375,11 +420,11 @@ function contain(p,g) {
   // to a new boundary when possession changes. Let the active rebounder
   // retrieve a loose ball behind the hoop, easing back on the return.
   const collecting=g.phase==='shot' && g.result && p.id===g.board?.id;
-  const front=p.id===g.owner || g.practice && p.team==='offense' && !collecting;
+  const front=p.id===g.owner || !collecting && (g.match || g.practice && p.team==='offense');
   // Along the angled run-out beside the glass, remove only the inward
   // component of a cut. Clamping depth alone can carry a sprinting player
   // a full stride sideways without either foot ever taking that step.
-  if (g.practice && front && Math.abs(x)>.95 && Math.abs(x)<1.6) {
+  if ((g.practice || g.match) && front && Math.abs(x)>.95 && Math.abs(x)<1.6) {
     const over=p.y-baseline(x)-(p.runout ?? 0);
     if (over>0) {
       const slope=Math.sign(x)*cornerSlope;
@@ -402,17 +447,35 @@ function contain(p,g) {
   p.y = y;
 }
 
-function move(g, input, dt) {
+function pursueBall(g,p,user,dt) {
+  const f=g.flight;
+  const planted=p.challenge && g.time-p.contestAt<p.challenge.delay+.75;
+  if (g.phase!=='shot' || f.made || planted || p.jump || f.elapsed<.19) {
+    steer(p,0,0,dt);
+    return;
+  }
+  const human=p.id===g.match.human;
+  const moving=!!(user.x || user.y);
+  const auto=!human || !moving && (user.guard || distance(p,g.board.spot)<1.36);
+  const {x=0,y=0,sprint}=auto ? chaseMiss(g,p) : user;
+  const speed=(sprint ? 6.18 : 4.65)/Math.max(1,Math.hypot(x,y));
+  steer(p,x*speed,y*speed,dt,21);
+}
+
+function move(g, input, dt, user) {
   const handler = player(g);
   const target = g.phase === 'pass' ? player(g, g.receiver) : handler;
   if (g.practice) readOffense(g,handler,assignment,dt);
   if (g.practice && g.phase==='pass') g.lead=leadPass(g,handler,target);
-  if (!g.board) readFloor(g,handler,target,hoop,assignment,dt);
+  if (!g.board) {
+    if (g.match) guardBall(g,handler,hoop,user);
+    else readFloor(g,handler,target,hoop,assignment,dt);
+  }
   const source=g.phase==='pass' ? handler : g.phase==='return' ? player(g,g.board.id) : null;
   for (const p of g.players) {
     if (g.practice && p.team==='offense') p.runout=Math.max(0,p.y-baseline(p.x)-2.36*dt);
     const shade=source && shadeLane(p,source,target,g);
-    const movingAfterShot = g.practice && g.board && (g.phase!=='shot' || g.flight.elapsed>.36);
+    const movingAfterShot = (g.practice || g.match) && g.board && (g.phase!=='shot' || g.flight.elapsed>.36);
     if (p===handler && p.action==='dunk') {
       jumpDunk(p,g.time-g.start,dt);
       continue;
@@ -424,6 +487,11 @@ function move(g, input, dt) {
       else if ((g.phase==='gather' || g.phase==='shot') && g.time-g.start<g.takeoff.lift+dt) {
         steer(p,g.takeoff.x,g.takeoff.y,dt,33);
       } else steer(p,0,0,dt);
+    } else if (g.match && g.board) {
+      pursueBall(g,p,user,dt);
+    } else if (g.match?.free) {
+      // Keep every player behind the line or outside the lane until release.
+      steer(p,0,0,dt);
     } else if (p===handler) {
       drive(g, p, input, dt);
     } else if (shade) {
@@ -470,6 +538,7 @@ function move(g, input, dt) {
     }
     let focus = p === handler ? (target === p ? hoop : target) : (p === target ? handler : target);
     if (p.id===g.board?.id && p!==handler) focus = g.phase==='shot' ? g.ball : handler;
+    if (g.match && g.phase==='shot' && !g.flight.loading && (p!==handler || movingAfterShot)) focus=g.ball;
     if (p===handler && g.phase==='return' && g.board.id!==p.id) focus = player(g,g.board.id);
     let angle = p.defense && !g.board ? p.defense.face :
       p.route && !g.board && p!==target ? p.route.face : bearing(p,focus);
@@ -565,7 +634,7 @@ function drive(g,p,input,dt) {
     // player facing the basket. Shorten the automatic step toward the
     // baseline as the space runs out. Keep the stick's input intact.
     const slide=-push*Math.sin(angle);
-    const room=slide>0 && g.practice ?
+    const room=slide>0 && (g.practice || g.match) ?
       mix(ease((hoop.y-.085-p.y)/.97),1,ease((x*x+y*y)/.21)) : 1;
     vy = .74*vy + slide*room;
     const limit = Math.max(1, Math.hypot(vx,vy)/6.65);
@@ -580,7 +649,7 @@ function drive(g,p,input,dt) {
   // the velocity into the slope over the available braking distance.
   // Already heading in front of the glass? Leave the cut alone.
   const width=Math.abs(p.x), run=Math.abs(vx);
-  if (g.practice && g.phase==='live' && width>.95 && width<3.56 &&
+  if ((g.practice || g.match) && g.phase==='live' && width>.95 && width<3.56 &&
       p.y>-1.69 && vx*p.x<0 && vy>-.09*run) {
     const length=Math.hypot(cornerSlope,1);
     const gap=((width-.95)*cornerSlope-1.69-p.y)/length;
@@ -596,8 +665,11 @@ function drive(g,p,input,dt) {
   const opposition = (speedNow*speedNow-p.vx*vx-p.vy*vy)/Math.max(1,speedNow);
   // A hard cut loads the plant and pushes off it. Preserve the same top
   // speed, with a shorter second step than when starting from a standstill.
-  const effort = 15.5+5.5*ease(opposition/3)+3.6*p.motion.push;
-  steer(p,vx,vy,dt,g.practice && !g.cross ? effort : 25);
+  // Cole gets to full speed first. Bigger wings and the center take
+  // longer to get going. All can still run out a rebound at full speed.
+  const firstStep = g.match?.mode==='1x1' ? firstStepDelay[p.id] ?? 0 : 0;
+  const effort = 15.5+5.5*ease(opposition/3)+3.6*p.motion.push-firstStep*(1-ease(speedNow/5));
+  steer(p,vx,vy,dt,(g.practice || g.match) && !g.cross ? effort : 25);
 }
 
 function handleBall(g,dt) {
@@ -782,9 +854,11 @@ function movePass(g, dt) {
 }
 
 function contest(g) {
+  if (g.match?.free) return;
   for (const p of g.players) {
     if (p.team !== 'defense') continue;
     if (p.contestAt===undefined) {
+      if (p.id===g.match?.human && !g.match.hands) continue;
       const shooter=player(g);
       const gap = distance(p,shooter);
       if (gap>1.94 || g.phase==='shot') continue;
@@ -857,6 +931,7 @@ function elevation(elapsed,takeoff,duration) {
 }
 
 function jump(g,p) {
+  if (g.match?.free) return 0;
   const age=g.time-g.start, lift=g.takeoff.lift;
   if (age<=lift) return 0;
   // Commit to one launch speed on takeoff. Quick taps use a short hop.
@@ -951,8 +1026,9 @@ function launch(g) {
   const p = player(g);
   const [low, high] = g.sweet;
   const early = g.meter < low;
-  const made = g.layup || (!early && g.meter <= high);
-  g.timing = g.layup ? 'Layup' : made ? 'Green' : early ? 'Early' : 'Late';
+  const denied = g.match && g.layup && stoppedAtRim(g,p,hoop);
+  const made = g.layup ? !denied : !early && g.meter <= high;
+  g.timing = denied ? 'Contested' : g.layup ? 'Layup' : made ? 'Green' : early ? 'Early' : 'Late';
   const loading = p.progress<.6;
   const release = releasePoint(g,p);
   if (!loading) place(g.ball, release);
@@ -1024,8 +1100,12 @@ function resolve(g, f) {
     recordAttempt(g.chart, f.spot, f.made, g.timing);
   }
   g.result = f.made ? (g.points === 3 ? 'Three-pointer' : 'Two points') : 'Off the rim';
+  if (g.match) {
+    scoreAttempt(g,f.made);
+    if (g.points===1) g.result='One point';
+  }
   const space = g.coverage > .66 ? 'Tightly contested' : g.coverage > .28 ? 'Contested' : 'Open';
-  g.detail = g.dunk ? g.dunk+' dunk · Two points' : g.layup ? 'You got to the rim for a layup.' :
+  g.detail = g.dunk ? g.dunk+' dunk · '+g.result : g.layup ? 'You got to the rim for a layup.' :
     space+' · '+(f.made ? 'On time' : g.timing === 'Early' ? 'Released too early' : 'Released too late');
   f.vx = f.made ? .05 : f.miss.vx;
   f.vy = f.made ? -.07 : f.miss.vy;
@@ -1064,7 +1144,7 @@ function moveShot(g, dt) {
   spin(g.ball,f.heading,dt*(g.dunk ? -4.67 : g.layup ? 6.6 : 12.45));
   if (f.elapsed < f.duration) {
     parabola(g.ball,f);
-    if (!g.dunk && f.made && f.duration-f.elapsed<.093) reachForBall(g,f,dt);
+    if (!g.match && !g.dunk && f.made && f.duration-f.elapsed<.093) reachForBall(g,f,dt);
     return;
   }
   if (before < f.duration) {
@@ -1087,8 +1167,12 @@ function moveShot(g, dt) {
     f.vx *= .8;
     f.vy *= .8;
   }
+  if (g.match) {
+    if (!f.made) liveRebound(g,f);
+    return;
+  }
   // A dunk travels back past the shooter's knees before the landing.
-  // Read the first bounce and meet it on the rise, rather than reaching
+  // Meet the first bounce on the rise to avoid reaching
   // through a loaded leg as the ball passes the floor.
   if (!g.dunk || f.elapsed-f.duration>.56) rebound(g,f,dt);
   if (!g.practice && f.elapsed-f.duration>=1.1) g.phase='over';
@@ -1141,28 +1225,61 @@ function reachForBall(g,f,dt) {
   }
 }
 
-function rebound(g,f,dt) {
-  const elapsed = f.elapsed-f.duration, ball = g.ball;
+function keepOnCourt(ball,f) {
   // Keep the rebound on the half court, including a long miss off the side.
   if (ball.y>-.98 && f.vy>0) f.vy *= -.62;
   if (Math.abs(ball.x)>7.19 && ball.x*f.vx>0) f.vx *= -.66;
+}
+
+function secure(g,p,f) {
+  const ball=g.ball;
+  g.board.id=p.id;
+  const chest = hand(p,0,.5,1.36);
+  const time=ball.z<=chest.z || f.vz>=0 ? .232 : clamp((ball.z-chest.z)/-f.vz,.166,.232);
+  const path=flight(ball,chest,time);
+  // Meet a low carom next to the knee. Save the approach relative
+  // to the hips, which may still be turning as the player runs on.
+  const offset=bearing(p,ball)-p.motion.heading;
+  path.pickup={angle:Math.atan2(Math.sin(offset),Math.cos(offset)),gap:distance(p,ball)};
+  beginReturn(g,path);
+  p.action='rebound';
+  p.progress=g.board.follow ?? 0;
+}
+
+function liveRebound(g,f) {
+  const ball=g.ball,elapsed=f.elapsed-f.duration;
+  keepOnCourt(ball,f);
+  // A player who got to the spot first can secure the ball before a
+  // runner arrives at the same distance. Never award it out of reach.
+  const cost=p=>distance(p,ball)+.245*ease(Math.hypot(p.vx,p.vy)/4);
+  const reach=elapsed>1.17 ? .84 : .714;
+  const near=g.players.filter(p=>!p.jump && distance(p,ball)<(ball.z>2.31 ? .96 : reach))
+    .sort((a,b)=>cost(a)-cost(b))[0];
+  if (!near) return;
+  if (g.board.id!==near.id) {
+    g.board.id=near.id;
+    g.board.follow=0;
+  }
+  const gap=distance(near,ball);
+  if (ball.z<2.8 && gap<.96 && f.vz<0) {
+    near.action='rebound';
+    near.progress=g.board.follow=ease((2.8-ball.z)/1.16)*ease((.96-gap)/.41);
+  }
+  if (ball.z>2.31 || (f.vz>0 && elapsed<.83)) return;
+  takeBall(g,near.id,true);
+  secure(g,near,f);
+}
+
+function rebound(g,f,dt) {
+  const elapsed = f.elapsed-f.duration, ball = g.ball;
+  keepOnCourt(ball,f);
   // When the shooter stays under the net or follows his miss, let the
   // ball drop directly into his hands for the next finish.
   const shooter = player(g);
   const selfReach=Math.max(elapsed>1.06 ? .658 : 0,catchRange(shooter,ball));
   const loose=elapsed>.29 && (ball.z>.31 || Math.abs(f.vz)<.84);
   if (ball.z<=2.46 && (f.vz<0 || loose) && distance(shooter,ball)<selfReach) {
-    g.board.id=g.owner;
-    const chest = hand(shooter,0,.5,1.36);
-    const time=ball.z<=chest.z || f.vz>=0 ? .232 : clamp((ball.z-chest.z)/-f.vz,.166,.232);
-    const path=flight(ball,chest,time);
-    // Meet a low carom next to the knee. Save the approach relative
-    // to the hips, which may still be turning as the player runs on.
-    const offset=bearing(shooter,ball)-shooter.motion.heading;
-    path.pickup={angle:Math.atan2(Math.sin(offset),Math.cos(offset)),gap:distance(shooter,ball)};
-    beginReturn(g,path);
-    shooter.action='rebound';
-    shooter.progress=g.board.follow ?? 0;
+    secure(g,shooter,f);
     return;
   }
   let helper = player(g,g.board.id);
@@ -1247,7 +1364,7 @@ function holdRebound(g) {
 }
 
 function beginReturn(g,path) {
-  if (!g.practice) {
+  if (!g.practice && !g.match) {
     g.board.held={start:g.time,path};
     return;
   }
@@ -1337,7 +1454,12 @@ function feedShooter(g,dt) {
 
 function tick(g, input, dt) {
   g.time += dt;
-  if (!g.practice && g.phase !== 'shot') {
+  if (g.match?.next && g.time>=g.match.next.at) {
+    if (g.match.winner) g.phase='over';
+    else startPossession(g,g.match.next.id);
+    return;
+  }
+  if (g.clock!==null && g.phase !== 'shot') {
     g.clock -= dt;
     if (g.clock <= 1e-9) {
       g.clock = 0;
@@ -1347,7 +1469,14 @@ function tick(g, input, dt) {
       return;
     }
   }
-  move(g,input,dt);
+  let handlerInput=input;
+  if (g.match && g.owner!==g.match.human) {
+    handlerInput=attack(g,player(g),hoop);
+    if (handlerInput.cross) crossBall(g);
+    if (handlerInput.shoot && !(handlerInput.dunk && startDunk(g,handlerInput.dunk))) shootBall(g,true);
+    if (handlerInput.release) shootBall(g,false);
+  }
+  move(g,handlerInput,dt,input);
   if (g.phase==='return') {
     feedShooter(g,dt);
     return;

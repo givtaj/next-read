@@ -535,7 +535,7 @@ export function footwork(p,dt,g) {
   m.turn = mix(prev.turn,(m.heading-prev.heading)/dt,1-exp(-dt*29));
   shoulders(p,m,g,dt);
   plantForCut(p,m,g,dt);
-  if (guard(p)) defensiveStance(p,m,g,dt);
+  if (guard(p) || g.match && m.slide!==undefined) defensiveStance(p,m,g,dt);
   else if (g.practice) teammateStance(p,m,g,dt);
   // When someone else collects the loose ball, lower the reaching hands
   // from their last position instead of tracking the new player's hands.

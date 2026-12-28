@@ -1020,7 +1020,7 @@ function athlete(rig, palette, { ball, time = 0 }, player) {
     dunk={after,u:min(1,1+after/(release-set)),basket,long};
   }
   const runner = action==='layup' ? ease(player.layupAt,player.layupAt+.124,t) : 0;
-  const guard = player.team === 'defense' || [4,15,32].includes(player.id);
+  const guard = player.team === 'defense';
   const hand = player.hand === -1 ? -1 : 1;
   const crossing = action === 'cross';
   const dribbling = crossing || action === 'dribble';

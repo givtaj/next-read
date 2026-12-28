@@ -37,6 +37,9 @@ export function spin(ball,heading,radians) {
 // bounce ahead. Lateral steps and changes of direction keep it low and wide.
 const rhythm = {
   7:  {rate:1.68, height:1.02, width:.44, lead:.36},
+  4:  {rate:1.79, height:.984, width:.425, lead:.373},
+  15: {rate:1.62, height:1.05, width:.452, lead:.355},
+  32: {rate:1.49, height:1.066, width:.47, lead:.341},
   11: {rate:1.76, height:.985, width:.42, lead:.392},
   22: {rate:1.57, height:1.069, width:.465, lead:.347},
 };

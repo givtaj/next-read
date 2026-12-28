@@ -6,7 +6,9 @@ import { gunzipSync } from 'node:zlib';
 import { animate, expression } from '../public/animation.mjs';
 import { createGame, step, warmup, crossover, pass, shoot, callPlay, dunk } from '../public/game.mjs';
 import { dunkTake } from '../art/dunks.mjs';
-import { rimResponse } from '../public/dunk.mjs';
+import { duelTake, twentyOneTake } from '../art/pickup.mjs';
+import { tide, flare } from '../public/pickup.mjs';
+import { canDunk, rimResponse } from '../public/dunk.mjs';
 import { radius } from '../public/ball.mjs';
 import { stance } from '../public/motion.mjs';
 import { finishingTake } from '../art/finishing.mjs';
@@ -190,7 +192,7 @@ const shooters=new Set(),handlers=new Set();
 const releases=[];
 function inspect(g) {
   const palette=animate(rig,g);
-  if (g.practice) {
+  if (g.practice || g.match) {
     assert.equal(g.clock,null);
     assert.notEqual(g.phase,'over');
   } else assert.ok(g.clock>=0);
@@ -227,6 +229,186 @@ function inspect(g) {
   }
   frame++;
 }
+function sampleMatch(mode,kind,duel) {
+  const g=createGame('strong',{mode,duel});
+  const run=(input,seconds)=>step(g,input,seconds,inspect);
+  const until=(ok,input={})=>{
+    for (let i=0;i<960;i++) {
+      if (ok()) return;
+      run(input,1/120);
+    }
+    assert.fail('Stalled during '+mode+' '+kind+' at '+g.time);
+  };
+  return {g,run,until};
+}
+
+// Check each side of a one-on-one game with the actual skinned meshes.
+// Vary the starting point in Wynn's rotation so we see both a missed
+// jumper and a layup against a planted defender.
+function oneOnOne() {
+  for (const kind of ['drive','stop','clear','cross','miss','contest']) {
+    const {g,run,until}=sampleMatch('1x1',kind);
+    if (kind==='stop') g.match.stats[4].shots=5;
+    if (kind==='contest') g.match.stats[4].shots=3;
+    if (kind==='cross') {
+      run({x:1,y:1},.188);
+      assert.ok(crossover(g));
+      run({x:-1,y:1,sprint:true},.4);
+    }
+    const finish=kind==='drive' || kind==='cross';
+    if (finish) until(()=>g.range<1.6,{y:1,sprint:true});
+    if (kind==='clear') run({x:1},.425);
+    assert.ok(shoot(g,true));
+    run({},finish || kind==='miss' ? .075 : .496);
+    assert.ok(shoot(g,false));
+    until(()=>g.phase==='live');
+    if (finish) continue;
+    if (kind==='miss' && g.match.clear) until(()=>!g.match.clear);
+    assert.equal(g.owner,4);
+    const guard=kind!=='clear';
+    until(()=>g.phase==='gather',{guard});
+    assert.ok(shoot(g,true));
+    until(()=>g.phase==='shot',{guard});
+    shoot(g,false);
+    until(()=>g.phase==='live',{guard});
+    if (g.owner===7 && g.match.clear) {
+      until(()=>!g.match.clear,{y:-1,sprint:true});
+      run({},.6);
+    }
+  }
+}
+
+// A layup, a trip to the line from both sides of the lane and a longer
+// three-way fight for the ball where each player takes a shot.
+function twentyOne() {
+  const guard={guard:true};
+  for (const [kind,count] of [['drive',1],['early',4],['late',3],['miss',8]]) {
+    const {g,run,until}=sampleMatch('21',kind);
+    for (let i=0;i<count;i++) {
+      const human=g.owner===7;
+      if (g.match.clear) until(()=>!g.match.clear,human ? {y:-1,sprint:true} : guard);
+      if (human) {
+        if (kind==='drive') until(()=>g.range<=1.6,{y:1,sprint:true});
+        assert.ok(shoot(g,true));
+        const quick=kind==='drive' || kind==='miss' || kind==='early' && i===1;
+        run({},quick ? .06 : kind==='late' && i===1 ? .76 : .496);
+        assert.ok(shoot(g,false));
+      } else {
+        until(()=>g.phase==='gather',guard);
+        if (!g.match.free) assert.ok(shoot(g,true));
+      }
+      until(()=>g.phase==='shot',guard);
+      if (!human) shoot(g,false);
+      until(()=>g.phase==='live',guard);
+    }
+  }
+}
+
+// Test the landings around live defenders, including both opponents.
+function pickupDunks() {
+  for (const mode of ['1x1','21']) {
+    for (const style of ['Windmill','Tomahawk']) {
+      const {g,run,until}=sampleMatch(mode,style);
+      until(()=>canDunk(g),{y:1,sprint:true});
+      assert.ok(dunk(g,style));
+      until(()=>g.phase==='live');
+      assert.equal(g.match.stats[7].points,1);
+      if (mode==='1x1') {
+        // Let Wynn answer, then try the same lane and the crossover
+        // against his adjustment on the next check.
+        until(()=>g.phase==='live' && g.owner===7);
+        if (style==='Windmill') {
+          until(()=>g.range<1.6,{y:1,sprint:true});
+          assert.ok(!canDunk(g));
+          assert.ok(shoot(g,true));
+          run({},.06);
+          assert.ok(shoot(g,false));
+          until(()=>g.phase==='shot');
+          assert.equal(g.timing,'Contested');
+        } else {
+          assert.ok(crossover(g));
+          until(()=>canDunk(g),{y:1,sprint:true});
+          assert.ok(dunk(g,'Windmill'));
+        }
+        until(()=>g.phase==='live');
+      }
+    }
+    const {g,run,until}=sampleMatch(mode,'guard a dunk');
+    const id=mode==='1x1' ? 4 : 15;
+    g.match.stats[id].shots=id===4 ? 6 : 1;
+    assert.ok(shoot(g,true));
+    run({},(id===4 ? 60 : 7)/120);
+    assert.ok(shoot(g,false));
+    const guard={guard:true};
+    until(()=>g.phase==='live' && !g.match.clear,guard);
+    assert.equal(g.owner,id);
+    until(()=>g.phase==='gather',guard);
+    assert.equal(g.dunk,id===4 ? 'Tomahawk' : 'Windmill');
+    until(()=>g.phase==='live',guard);
+    assert.equal(g.match.stats[id].points,1);
+  }
+}
+
+// Exercise both uniforms in every duel. Follow each opening crossover
+// through the dunk, check ball, defensive possession and rebound.
+if (process.argv[2]==='duels') {
+  for (const id of tide) for (const opponent of flare) {
+    for (const style of ['Windmill','Tomahawk']) {
+      const {g,run,until}=sampleMatch('1x1',style,[id,opponent]);
+      // Bell starts with a pull-up. Sample his next attack as well so
+      // both the jumper and a windmill release appear in the run.
+      if (opponent===15 && style==='Tomahawk') g.match.stats[opponent].shots=1;
+      assert.ok(crossover(g));
+      until(()=>canDunk(g),{y:1,sprint:true});
+      assert.ok(dunk(g,style));
+      assert.equal(g.players[0].finishHand,-1);
+      until(()=>g.owner===opponent);
+      assert.equal(g.match.stats[id].points,1);
+      const guard={guard:style==='Windmill'};
+      until(()=>g.phase==='gather',guard);
+      if (guard.guard) shoot(g,true);
+      until(()=>g.phase==='shot',guard);
+      shoot(g,false);
+      until(()=>g.phase==='live',guard);
+      if (g.owner===id && g.match.clear) until(()=>!g.match.clear,{y:-1,sprint:true});
+      run({},.2);
+    }
+    // Change the entry angle and plant on the other side. A second
+    // crossover on the check returns the ball to the right hand.
+    for (const style of ['Windmill','Tomahawk']) {
+      const {g,run,until}=sampleMatch('1x1',style,[id,opponent]);
+      assert.ok(crossover(g));
+      run({},.8);
+      assert.ok(crossover(g));
+      run({x:1,y:1,sprint:true},.4);
+      run({y:1,sprint:true},61/120);
+      until(()=>canDunk(g),{x:-.37,y:1,sprint:true});
+      assert.ok(dunk(g,style));
+      assert.equal(g.players[0].finishHand,1);
+      until(()=>g.owner===opponent);
+      assert.equal(g.match.stats[id].points,1);
+    }
+    console.log('Checked',id,opponent,frame);
+  }
+  assert.deepEqual(shooters,new Set([...tide,...flare]));
+  assert.deepEqual(handlers,shooters);
+  console.log('PASS', {frames:frame,playerPairs,deepest,releases});
+  process.exit(0);
+}
+
+if (process.argv[2]==='pickup') {
+  oneOnOne();
+  twentyOne();
+  pickupDunks();
+  for (const take of [duelTake,twentyOneTake]) {
+    for (const {game} of take()) inspect(game);
+  }
+  assert.deepEqual(shooters,new Set([7,4,15,22,32]));
+  assert.deepEqual(handlers,shooters);
+  console.log('PASS', {frames:frame,playerPairs,deepest,releases});
+  process.exit(0);
+}
+
 for (const {game} of finishingTake()) inspect(game);
 assert.deepEqual([...handlers],[7,11,22]);
 assert.deepEqual(shooters,handlers);

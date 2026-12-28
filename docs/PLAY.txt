@@ -1,12 +1,53 @@
 NEXT READ   /   SUNSET PARK
-3×3 basketball for one player
+Single-player basketball
 
 Extract the ZIP and open “Next Read.html” in a current desktop browser.
 Everything is in the file. You can play offline. The 3D court uses WebGL 2.
 If 3D is unavailable you can still play on the overhead court.
 
+ONE-ON-ONE
+
+Choose 1×1. Try Cole (#7, blue) against Wynn (#4, red), or choose
+Matchup before moving. Pick a blue player and a red opponent, then
+Play 1×1. On a keyboard press M, then 1–3 and 4–6, then Enter.
+
+1 Cole has a quick first step.      4 Wynn brings pressure after a two.
+2 Lin shoots well from deep.        5 Bell likes a pull-up jumper.
+3 Ellis can beat a late contest.    6 Vale protects the rim.
+
+The mint ring stays with you. First to 11 wins. Score 1 inside the arc,
+2 outside. After a make the other player gets the ball at the top.
+
+Try crossing with X. Sprint diagonally left with Shift + W + A. Let
+go of A to turn up the lane, then bend back toward the rim. Look for
+the dunk buttons. Pull up for a jumper if the defender stays in front.
+
+Move to cut off the drive or hold X or Guard to follow the ball handler.
+Hold Space or Contest nearby as he gathers. Chase a miss with movement
+or hold X or Chase. Put your own miss back up. On a defensive rebound,
+dribble beyond the arc first. Tap the score or press P for the rules and
+box score. R starts over. After the result, choose Rematch to play the
+same opponent or Change matchup to choose new players.
+
+GAME OF 21
+
+Choose 21 to play as Cole in blue against Wynn in red and Bell (#15)
+in gold. Everyone has their own score. Count 1 inside the arc and 2
+outside. Hit exactly 21 to win. Go over and fall to 15. The next player
+on the scoreboard gets the ball at the top.
+
+After a basket, take up to three free throws. Hold Space or Shoot and
+release on green. Each is worth 1. Make all three to keep the ball.
+Every miss is live, including a missed free throw. Hold X or Chase to
+go for the rebound. Clear the arc if the ball changes hands.
+
 PLAY ONLINE
 
+Choose a 1×1 matchup
+https://givtaj.github.io/next-read/?mode=1x1&view=matchup
+Game of 21
+https://givtaj.github.io/next-read/?mode=21
+Untimed 3×3 practice
 https://givtaj.github.io/next-read/
 Start at the rim with Ellis, ready to dunk
 https://givtaj.github.io/next-read/?mode=3x3&finisher=22
@@ -17,20 +58,22 @@ Move with WASD or the arrows. Hold Shift to sprint. Tap X to cross over.
 On a touch screen, drag the stick and push all the way to sprint.
 
 Shoot by holding Space or Shoot. Let go as the line crosses the green
-zone. Near the rim, tap for a layup. Pass with Q or E or tap a name.
-You take over on the catch. Hold Shoot during the pass to shoot in stride.
+zone. Near the rim, tap for a layup. A hand up in front of you can force
+a miss in pickup. In 3×3 and the challenge, pass with Q or E or tap a
+name. You take over on the catch. Hold Shoot to shoot in stride.
 
 THROW IT DOWN
 
-Choose Dunks before moving. Pick Cole, Lin or Ellis with the buttons
+In 3×3 choose Dunks before moving. Pick Cole, Lin or Ellis with the buttons
 or keys 1, 2 and 3. Arc takes you back to the three-point line.
 J or Windmill plants both feet and circles the ball out wide.
 K or Tomahawk drives off one foot and pulls the ball behind the head.
 To finish left-handed, switch with X or Cross before taking off.
 
-Both moves work in either live mode, within 2.45 metres in front of
-the basket. Tap once when the buttons appear. A dunk earns two points
-when the ball drops through. In timed play release before the buzzer.
+Drive within 2.45 metres in front of the basket. Tap once when the
+buttons appear. In 1×1 and 21, a dunk earns one point. Cut off the lane
+before your opponent plants to take away the dunk. In 3×3 and the
+challenge, a dunk earns two points. Release before the buzzer in timed play.
 
 TRY A PICK AND ROLL
 
@@ -40,7 +83,7 @@ On a pick, the same control calls a slip or roll. Z clears the play.
 
 AT YOUR PACE
 
-After a make or miss, the ball comes back. Keep practicing as long as
+In 3×3 the ball comes back after every shot. Keep practicing as long as
 you like. Tap your makes / attempts for the last 40 shots. Press P or
 Pause for your chart and controls. H hides or restores the HUD.
 F freezes the court for a photo. C changes the camera.

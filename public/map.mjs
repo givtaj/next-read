@@ -98,11 +98,11 @@ function pavement(canvas,scale,cx,cy) {
 function marker(ctx,p) {
   ctx.save();
   ctx.translate(p.x,-p.y);
-  const home=p.team==='offense';
-  const rim=home ? '#94e8ff' : '#ffb49a';
+  const home=(p.club ?? p.team)==='offense';
+  const rim=p.gold ? '#ffeaa1' : home ? '#94e8ff' : '#ffb49a';
   disk(ctx,.025,.08,.42,'#040c1c94');
   ctx.lineWidth=.045;
-  disk(ctx,0,0,.39,home ? '#105fc0' : '#bc2346',rim);
+  disk(ctx,0,0,.39,p.gold ? '#a26308' : home ? '#105fc0' : '#bc2346',rim);
   ctx.save();
   ctx.rotate(p.angle);
   ctx.fillStyle=rim;
@@ -149,9 +149,10 @@ export function drawMap(canvas,game,viewport) {
   }
   ctx.lineWidth=.08;
   for (const p of game.players) {
-    if (p.id===game.owner) disk(ctx,p.x,-p.y,.64,null,'#69ffcf');
+    if (p.id===(game.match?.human ?? game.owner)) disk(ctx,p.x,-p.y,.64,null,'#69ffcf');
     if (p.id===game.play?.id) disk(ctx,p.x,-p.y,.61,null,'#ffda87');
-    if (compact) disk(ctx,p.x,-p.y,.36,p.team==='offense' ? '#62b8ff' : '#ff5269','#ffffffb0');
+    if (compact) disk(ctx,p.x,-p.y,.36,p.gold ? '#ffc847' :
+      (p.club ?? p.team)==='offense' ? '#62b8ff' : '#ff5269','#ffffffb0');
     else marker(ctx,p);
   }
   const {x,y,z}=game.ball;

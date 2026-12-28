@@ -2,7 +2,7 @@ import { possession } from './possession.mjs';
 import { createRenderer } from './renderer.mjs';
 import { animate } from './animation.mjs';
 import { setupPlay } from './play.mjs';
-import { initialMode } from './navigation.mjs';
+import { initialMode, isLive } from './navigation.mjs';
 import { loadCourt } from './assets.mjs';
 
 const stage = document.querySelector('.stage');
@@ -193,7 +193,7 @@ function fallback() {
 }
 
 const mode = initialMode();
-const direct = mode==='play' || mode==='3x3';
+const direct = isLive(mode);
 const opening = document.querySelector('#opening');
 const skip = document.querySelector('#use-map');
 const transfer = new AbortController();

@@ -12,11 +12,22 @@ const delta = a=>atan2(sin(a),cos(a));
 export const finishes = ['Windmill','Tomahawk'];
 export const rim = { x:0, y:-1.66, z:3.05 };
 
-export function canDunk(g) {
+export function canDunk(g, id=g.match?.human ?? g.owner) {
   if (g.phase!=='live' || g.range>2.45) return false;
+  if (g.match && (id!==g.owner || g.match.clear || g.match.free)) return false;
   const p=g.players.find(q=>q.id===g.owner);
   // From behind the backboard the normal baseline finish is still available.
-  return p.y<=rim.y;
+  if (p.y>rim.y) return false;
+  if (!g.match) return true;
+  // Pickup defenders can take away the dunk by getting their body
+  // into the path before the plant. A trailing guard cannot cancel it.
+  const d=max(.1,g.range),nx=-p.x/d,ny=(rim.y-p.y)/d;
+  return !g.players.some(q=>{
+    if (q===p) return false;
+    const dx=q.x-p.x,dy=q.y-p.y;
+    const along=dx*nx+dy*ny;
+    return along>.32 && along<d+.31 && abs(dx*ny-dy*nx)<.76;
+  });
 }
 
 // Cubic with specified endpoint velocities. Match the launch stride on
@@ -154,6 +165,6 @@ export function dunkFlight(g,p) {
   const from={...g.ball};
   const duration=(sqrt(3.25**2+2*gravity*(from.z-rim.z))-3.25)/gravity;
   // Record the plant rather than the point suspended over the net.
-  const spot={x:p.form.bx,y:p.form.by,value:2};
+  const spot={x:p.form.bx,y:p.form.by,value:g.match ? 1 : 2};
   return {from,to:rim,duration,elapsed:0,spot,made:true,loading:false,heading:p.angle};
 }

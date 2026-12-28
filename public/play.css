@@ -417,7 +417,7 @@ body:has(#arena[open]) { overflow: hidden; overscroll-behavior: none; }
 }
 @media (max-width: 380px) and (max-height: 725px) {
   #team-calls { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 90px); }
-  #arena[data-mode="3x3"] #shoot {
+  #arena:is([data-mode="3x3"],[data-pickup]) #shoot {
     bottom: max(18px,env(safe-area-inset-bottom));
     height: 78px;
     width: 78px;

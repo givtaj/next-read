@@ -146,6 +146,7 @@ uniform vec2 positions[6];
 uniform vec3 soles[12];
 uniform vec3 ball;
 uniform int handler;
+uniform bool goldKit;
 out vec4 color;
 float shadowAt() {
   if (any(greaterThan(abs(shadow-.5),vec3(.499)))) return 1.;
@@ -269,8 +270,15 @@ void main() {
       irisTone *= (.19+.81*smoothstep(.33,.41,r))*(1.-.77*smoothstep(.73,.97,r));
       tint = mix(vec3(.51,.46,.421),irisTone,iris)*(.48+.52*smoothstep(.0,.215,.636-st.y));
     } else if (cloth) {
+      // Bell wears an alternate in 21. Keep the seams, shadows and
+      // original lettering, with navy ink on the lighter cloth.
+      bool gold = goldKit && features.w==15.;
+      if(gold && tint.r>tint.g*3. && tint.r>tint.b*2.) {
+        tint = tint.r<.22 ? vec3(.009,.025,.075) : vec3(1.,.559,.019)*min(1.,tint.r*1.86);
+      }
       if(matId==12) {
         vec4 logo = texture(jerseyMap,st);
+        if(gold) logo.rgb = mix(vec3(1.,.93,.62),vec3(.039,.101,.224),smoothstep(.38,.76,logo.r));
         tint = mix(tint,pow(logo.rgb,vec3(2.2)),logo.a);
       }
       float row = sin(weave.y*1091.);
@@ -328,6 +336,13 @@ void main() {
     vec3 kicker = normalize(vec3(.62,.67,.4));
     rgb += vec3(.15,.23,.38)*pow(max(0.,dot(N,kicker)),6.)*stage*ao*(hair ? .27 : 1.);
     rgb += rimLight*edge*(hair ? .044 : .111)*max(.18,N.z+.34)*ao;
+    // At portrait distance a soft bounce from the opposite side of the
+    // key keeps the shaded eye visible. A narrow edge picks out the hair.
+    if (focus>0.) {
+      vec3 bounce=normalize(vec3(.58,-.78,.24));
+      rgb += (tint*vec3(.27,.29,.34)+vec3(.014,.019,.027))*max(0.,dot(N,bounce))*ao;
+      rgb += rimLight*pow(1.-ndv,2.4)*(.072+.064*max(0.,N.z))*ao;
+    }
     rgb *= .74+.26*smoothstep(.04,.43,world.z);
   } else if (floorPaint) {
     vec2 p = world.xy;
@@ -509,7 +524,7 @@ export function createRenderer(gl,data,positions,rig,heads,transfers) {
   const uniforms = new Map();
   for (const pass of [depthPass, skyPass, scene, post]) {
     const names = ['eye','forward','up','right','span','resolution','mirror','joints[0]',
-      'ball','hoopMotion','positions[0]','soles[0]','handler','depthMap','image','focus','face','skinMap','jerseyMap','features'];
+      'ball','hoopMotion','positions[0]','soles[0]','handler','goldKit','depthMap','image','focus','face','skinMap','jerseyMap','features'];
     uniforms.set(pass, Object.fromEntries(names.map(name => [name,gl.getUniformLocation(pass,name)])));
   }
   // A real position attribute on the full-screen triangle keeps desktop
@@ -623,7 +638,9 @@ export function createRenderer(gl,data,positions,rig,heads,transfers) {
       }
     });
     gl.uniform3fv(u['soles[0]'], soles);
-    gl.uniform1i(u.handler, lens.focus || lens.clean ? -1 : game ? game.players.findIndex(p => p.id===game.owner) : 0);
+    const controlled=game?.match?.human ?? game?.owner;
+    gl.uniform1i(u.goldKit,game?.players.some(p=>p.gold) ? 1 : 0);
+    gl.uniform1i(u.handler, lens.focus || lens.clean ? -1 : game ? game.players.findIndex(p=>p.id===controlled) : 0);
     gl.uniform1f(u.focus, lens.focus ?? 0);
     gl.uniform1i(u.depthMap, 1);
     gl.uniform1i(u.skinMap,2);

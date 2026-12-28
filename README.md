@@ -1,16 +1,24 @@
 # Next Read · Sunset Park
 
-**Play 3×3 at your own pace.** You control the ball handler. Call a screen, split the defense, or pass and take over on the catch. Every make or miss comes back to you. Choose the 6.4-second challenge or the read board whenever you want.
+**[Choose a 1×1 matchup](https://givtaj.github.io/next-read/?mode=1x1&view=matchup) · [Game of 21](https://givtaj.github.io/next-read/?mode=21) · [Free 3×3](https://givtaj.github.io/next-read/) · [Download v0.3.0](https://github.com/givtaj/next-read/releases/tag/v0.3.0)**
 
-**[Play online](https://givtaj.github.io/next-read/) · [Dunk with Ellis](https://givtaj.github.io/next-read/?mode=3x3&finisher=22) · [Download v0.2.0](https://github.com/givtaj/next-read/releases/tag/v0.2.0)**
+Play both ends of a half-court game against the computer. Choose your player and opponent for a duel to 11, race two opponents to exactly 21, or practice 3×3 for as long as you like. Play with a keyboard or touch controls. No sign-in.
 
-**First dunk** — Choose **Dunks** before you move. Pick Cole, Lin or Ellis. Press **K** or tap **Tomahawk**. When the ball comes back, cross over with **X** and hit **J** for a left-handed **Windmill**. [Release notes](docs/RELEASE.md) · Single player · Keyboard and touch.
+[![Choose a player from Tide and an opponent from Flare for a game to 11](docs/matchups.jpg)](https://givtaj.github.io/next-read/?mode=1x1&view=matchup)
+
+**Try [Ellis against Vale](https://givtaj.github.io/next-read/?mode=1x1&player=22&opponent=32).** Tap **X** to cross over. Sprint diagonally left with **Shift + W + A**, release **A** to turn up the lane, then cut back toward the rim. Press **J** for a windmill when the lane opens. On defense, hold **X** to follow Vale and **Space** to contest his shot.
+
+| [1×1 against Wynn](#one-on-one) | [Three-player Game of 21](#three-player-game-of-21) |
+| --- | --- |
+| ![Cole in blue guards Wynn in red after taking a 2–0 lead](docs/one-on-one.jpg) | ![Cole shoots a free throw as Bell and Wynn wait to rebound](docs/game-of-21.jpg) |
+
+**[Dunk practice](https://givtaj.github.io/next-read/?mode=3x3&finisher=22)** starts at the rim. On the 3×3 court choose **Dunks** before you move. Pick Cole, Lin or Ellis. Press **K** or tap **Tomahawk**. When the ball comes back, cross over with **X** and hit **J** for a left-handed **Windmill**. [Release notes](docs/RELEASE.md)
 
 ![Ellis attacks the basket with a tomahawk in live practice](docs/dunks.png)
 
-Unzip `next-read-0.2.0.zip` and open **Next Read.html** in a current desktop browser. The standalone `next-read-0.2.0.html` works the same way. All game assets are inside the file. For a phone or tablet, use the web version in a browser.
+Unzip `next-read-0.3.0.zip` and open **Next Read.html** in a current desktop browser. The standalone `next-read-0.3.0.html` works the same way. All game assets are inside the file. For a phone or tablet, use the web version in a browser.
 
-**First possession** — Press **Z** or tap **Screen**. When Ellis plants and **Set** appears, sprint right and turn toward the rim. Pass to Ellis as he rolls. Tap Shoot near the basket. The [quick guide](docs/PLAY.txt) covers the other moves.
+**Try a pick-and-roll in 3×3.** Press **Z** or tap **Screen**. When Ellis plants and **Set** appears, sprint right and turn toward the rim. Pass to Ellis as he rolls. Tap Shoot near the basket. The [quick guide](docs/PLAY.txt) covers the other moves.
 
 ![Cole sizes up Wynn above the arc with Lin and Ellis on the wings in untimed 3×3 practice](docs/next-read.png)
 
@@ -27,11 +35,45 @@ Open [Next Read](http://127.0.0.1:4173/) to start free practice. Use `PORT=4174 
 
 | Start here | What happens |
 | --- | --- |
+| [1×1](http://127.0.0.1:4173/?mode=1x1) | Cole vs Wynn. First to 11 wins. |
+| [Choose a matchup](http://127.0.0.1:4173/?mode=1x1&view=matchup) | Pick any of nine pairings. Copy the address after starting to share the matchup. |
+| [Game of 21](http://127.0.0.1:4173/?mode=21) | You, Wynn and Bell play for individual scores. Hit exactly 21 to win. |
 | [3×3 practice](http://127.0.0.1:4173/?mode=3x3) | Move, pass or shoot to start. Play without a clock. |
 | [Start at the rim](http://127.0.0.1:4173/?mode=3x3&finisher=22) | Start as Ellis. Use `finisher=7` for Cole or `finisher=11` for Lin. |
 | [6.4s challenge](http://127.0.0.1:4173/?mode=play) | Break an 18–18 tie. Replay the possession or try again. |
 | [Compare](http://127.0.0.1:4173/?mode=compare) | See how one change to the defender affects the decision. |
 | [Practice on the board](http://127.0.0.1:4173/?mode=practice) | Pick an action before seeing the demonstration probabilities. |
+
+### One-on-one
+
+Choose **1×1** on the opening court or in Pause. You start as Remy Cole (#7 in blue) against Noa Wynn (#4 in red). The mint ring stays under you, even on defense. The underline on the scoreboard shows possession. There’s no clock.
+
+**Pick your matchup.** Before moving, tap **Matchup** or press **M**. Choose one player from each side and press **Play 1×1**. On a keyboard use **1–3** for your player, **4–6** for the opponent and **Enter** to start. Try any combination.
+
+| Your player | How to play | Opponent | What to watch for |
+| --- | --- | --- | --- |
+| 1 · Cole #7 | Explode off the first step. | 4 · Wynn #4 | He crowds you after a two and drops back after a finish. |
+| 2 · Lin #11 | Look for a wider green zone beyond the arc. | 5 · Bell #15 | Close the gap before he pulls up. |
+| 3 · Ellis #22 | Extend around a late contest. | 6 · Vale #32 | Draw him out with a jumper. Get in front early on defense. |
+
+1. **Attack.** Move or take the opening shot. Hold Space or Shoot and release on green. Use X or Cross to switch hands. Tap near the basket for a layup. A defender who gets in front with a hand up can force a miss.
+2. **Read the defense.** If the defender steps up, drive past his hip. If he stays between you and the rim, change direction or pull up.
+3. **Defend.** After a make the other player starts at the top. Stay between the ball and the rim, or hold X or Guard to follow your opponent. Movement overrides tracking. Hold Space or Contest nearby as he gathers to get a hand up.
+4. **Go after a miss.** Run to the ball or hold X or Chase. The first player in reach can collect it. Put back your own miss immediately. After a defensive rebound, move beyond the arc before shooting. From the lane, hold Shift + S or pull the stick down until **Clear** changes to **Shoot**.
+
+**Dunks in both pickup games.** Get within 2.45 metres in front of the rim with a clear path. Press J for a Windmill or K for a Tomahawk, or tap the matching button. One press starts the finish. A dunk is worth 1. Opponents can dunk too, so get between them and the rim before they plant.
+
+Our house rules award **1 inside the arc and 2 beyond it**. First to 11 or more wins. Tap the score or press P for the box score, rules and controls. Visit 3×3 or the board and choose **Resume 1×1** to return in this tab. R starts over with the same players. After the result, choose **Rematch** or **Change matchup**. Your link keeps the players. Reloading clears the score.
+
+### Three-player Game of 21
+
+Choose **21** and play as Cole in blue against Wynn (#4 in red) and Drew Bell (#15 in gold). Everyone plays for themselves. You start at the top. Use the same movement, shot, guard and rebound controls as in 1×1. You can leave one game paused in each mode in the same tab.
+
+- **Hit exactly 21.** Count 1 inside the arc and 2 beyond it. At 20, step inside for the last point. If you go over, your score drops to 15 and the next player in scoreboard order starts at the top.
+- **Earn a trip to the line.** A basket below 21 gives you a free throw. Hold Shoot or Space and release on green. Each make is worth 1 and earns another attempt, up to three. Make all three and you keep the ball at the top. The game ends as soon as anyone reaches 21.
+- **Chase every miss.** A missed free throw ends the trip. The first player to recover the ball gets possession. A new owner clears the arc before shooting. The original shooter can try a putback right away.
+
+Tap the score or press P for the house rules and the box score. **Shots** counts baskets from the field, **FT** counts free throws, **Reb** counts rebounds and **Pts** shows the score after any reset to 15.
 
 ### Untimed 3×3 practice
 
@@ -52,8 +94,11 @@ There is no shot clock, buzzer, grade, automatic restart or result screen. The c
 | Action | Keyboard | Touch |
 | --- | --- | --- |
 | Move and sprint | WASD or arrows, hold Shift to sprint | Drag the stick, push fully to sprint |
+| Choose a 1×1 matchup before play | M, then 1–3 and 4–6, then Enter | Matchup, two players, Play 1×1 |
 | Crossover | X | Tap Cross |
-| Pass left or right | Q or E, as marked above each teammate | Tap the name |
+| Pass in 3×3 or the challenge | Q or E, as marked above each teammate | Tap the name |
+| Follow the ball handler or chase a rebound in pickup | Hold X | Hold Guard or Chase |
+| Contest in pickup | Hold Space close to the shooter | Hold Contest |
 | Call off-ball movement in 3×3 | Z to call a screen or clear the current play | Tap Screen or Clear |
 | Send a teammate to the rim in 3×3 | B to cut, slip before a pick sets or roll after it sets | Tap Cut, Slip or Roll |
 | Jump shot | Hold Space and release in the green zone | Hold Shoot and release on green |
@@ -65,8 +110,8 @@ There is no shot clock, buzzer, grade, automatic restart or result screen. The c
 | Check shooting in 3×3 | P, then Shot chart | Tap the makes / attempts counter |
 | Start over | R | Restart or Play again |
 | View players | V | Players before tipoff or during pause |
-| Hide or show controls in 3×3 practice | H | Pause → Hide HUD, tap the court to restore |
-| Freeze the action in 3×3 practice | F | Pause → Photo mode |
+| Hide or show controls in practice or pickup | H | Pause → Hide HUD, tap the court to restore |
+| Freeze the action in practice or pickup | F | Pause → Photo mode |
 
 ### Play off your teammates
 
@@ -90,7 +135,11 @@ A screen needs 3.9 m of space from the basket and a new cut needs 2.86 m. You ca
 
 WebGL 2 enables 3D play. Reduced motion starts with the high camera and a still setup. If the download is taking a while, **Play overhead now** opens a numbered [overhead court](public/map.mjs). This view also takes over if 3D is unavailable. You keep the same movement, passes and shots. The sound button toggles synthesized court sounds.
 
-The [live game](public/game.mjs) uses arcade timing. A shot released in the green zone scores, a quick layup or in-range dunk scores automatically, and a mistimed jumper hits the rim. A dunk is worth two points when the ball drops through. In timed play the gather runs on the shot clock, so get the ball out before the horn. Distance and defensive pressure narrow the timing window. Defenders plant before contesting a jumper. A late closeout has less influence on the release window. Vale has more influence near the hoop with **Strong** selected and an intermediate setting with **Uncertain**. Passes arrive if time permits. There are no fouls, steals or contested rebounds. Both live modes use illustrative arcade rules and procedural animation.
+The [live game](public/game.mjs) uses arcade timing. A shot released in the green zone scores and a mistimed jumper hits the rim. Distance and defensive pressure narrow the timing window. Defenders plant before contesting a jumper. In 3×3 and the timed challenge, quick layups and dunks score two points, passes arrive if time permits and rebounds are uncontested. Vale has more influence near the hoop with **Strong** selected and an intermediate setting with **Uncertain**.
+
+In the challenge, release the ball before the horn, including on a dunk.
+
+The [pickup rules](public/pickup.mjs) add live rebounds and contested layups. [Computer opponents](public/pickup-ai.mjs) use movement and shot inputs with reproducible variation in timing. Nobody steals the ball or draws fouls. All live modes use illustrative rules and procedural animation. No shot, rebound or score changes the solver’s demonstration probabilities.
 
 ### Play possession
 
@@ -158,21 +207,25 @@ No real player estimates, trained or calibrated models, or Nash equilibrium clai
 
 Only distribution needs this step. From the project root, run `npm run release`. The [packager](scripts/release.mjs) uses the [server’s allowlist](server.mjs) for both the static site and the download.
 
-- Upload the **contents** of `output/v0.2.0/site/` to a static host. Keep all filenames and serve `.mjs` as JavaScript. Subdirectories work. The loader accepts the compressed mesh as a plain file or with HTTP gzip encoding.
-- Share `next-read-0.2.0.zip` for the HTML game plus [guide and credits](docs/PLAY.txt), or send `next-read-0.2.0.html` on its own. The HTML bytes match the file inside the ZIP.
-- In `output/v0.2.0/`, run `shasum -a 256 -c SHA256SUMS` to verify the two downloads and `unzip -t next-read-0.2.0.zip` to check the archive.
+- Upload the **contents** of `output/v0.3.0/site/` to a static host. Keep all filenames and serve `.mjs` as JavaScript. Subdirectories work. The loader accepts the compressed mesh as a plain file or with HTTP gzip encoding.
+- Share `next-read-0.3.0.zip` for the HTML game plus [guide and credits](docs/PLAY.txt), or send `next-read-0.3.0.html` on its own. The HTML bytes match the file inside the ZIP.
+- In `output/v0.3.0/`, run `shasum -a 256 -c SHA256SUMS` to verify the two downloads and `unzip -t next-read-0.3.0.zip` to check the archive.
 
 The site and standalone HTML include the same `next-read-build` meta tag. Its SHA-256 identifies the public input files. The ZIP also includes the guide, so use the download checksums for exact file identity. The packager writes local files only.
 
 ## Verification
 
-`npm test` exercises the fixture and deterministic engine, including name invariance, the matchup flip, ties, uncertainty and invalid probabilities. Separate tests cover both live modes, catch-and-shoot timing, automatic rebounds, shot clock, camera framing, the exported Blender mesh, planted feet, finger contact, jumps and replay. Movement checks follow the ball through a turn, a low pickup, a crossover past a defender, a bank and a direct finish. The [defense checks](test/defense.test.mjs) cover the delayed first step on both hands, a planted recovery, help rotation, a closeout after a pass and a timed rebound. The [team checks](test/team.test.mjs) cover set screens, slips, rolls, pops, backdoor cuts, give-and-go passes, spacing on drives, instant passes off a slip, low pickups and catches in stride. They also take the first open pass on 66 drives from either side, with and without a crossover, to verify that the moving receiver can still shoot a three at the catch. The [motion checks](test/motion.test.mjs) check the screener’s shoes, folded arms and receiving hand. They also track the wrist as a defender closes out, check that the hand comes down over the first stride if the receiver drives and verify that the helper’s shoes stay planted during a vertical contest.
+`npm test` exercises the fixture and deterministic engine, including name invariance, the matchup flip, ties, uncertainty and invalid probabilities. Separate tests cover the live modes, catch-and-shoot timing, automatic rebounds, shot clock, camera framing, the exported Blender mesh, planted feet, finger contact, jumps and replay. Movement checks follow the ball through a turn, a low pickup, a crossover past a defender, a bank and a direct finish. The [defense checks](test/defense.test.mjs) cover the delayed first step on both hands, a planted recovery, help rotation, a closeout after a pass and a timed rebound. The [team checks](test/team.test.mjs) cover set screens, slips, rolls, pops, backdoor cuts, give-and-go passes, spacing on drives, instant passes off a slip, low pickups and catches in stride. They also take the first open pass on 66 drives from either side, with and without a crossover, to verify that the moving receiver can still shoot a three at the catch. The [motion checks](test/motion.test.mjs) check the screener’s shoes, folded arms and receiving hand. They also track the wrist as a defender closes out, check that the hand comes down over the first stride if the receiver drives and verify that the helper’s shoes stay planted during a vertical contest.
 
 The [release tests](test/release.test.mjs) cover links under HTTP and file URLs, the server allowlist, mesh decompression, embedded modules and ZIP integrity. The [practice tests](test/practice.test.mjs) check the shot location before a rebound, whole-run stats, a 40-shot window and resuming a pass in flight.
 
 Run `node checks/continuous.mjs 10000 62024` for an optional [practice endurance check](checks/continuous.mjs). The arguments are the shot count and a repeatable input seed. It mixes passes, sprints, crossovers, early and late shots, layups and shots on the catch. It checks that possession returns, the counter remains accurate and the same six players and ball stay in the session. Use `node checks/continuous.mjs 10000 20261228 dunks` for both dunks mixed with cuts, screens, shots and return passes. Use `node checks/continuous.mjs 10000 20261225 team` to mix in screen calls, cuts, slips, rejected picks and passes out of those plays.
 
 Run `node checks/clearance.mjs` to check the [footwork](art/footwork.mjs), [finishing](art/finishing.mjs), [defense](art/defense.mjs) and [teamwork](art/teamwork.mjs) sequences, four timed plays, a corner pass past a recovering defender, a baseline drive and tight changes of direction under the rim. It covers both shoulders of a set screen, passes off a slip, a pop, a dribble toward a wing and a crossover, plus a rebound in traffic. It also runs the same three-shot keyboard sequence at steady and uneven frame intervals and checks every partial physics step. The [check](checks/clearance.mjs) deforms the shipped meshes at every simulation step. It checks each player pair for overlapping triangle bounds, soles against the ground, and players against the ball and basket. It also checks for intersections between selected parts of the same player, including the forearm and jersey, fingers and thighs, and left and right shoes. The dunk checks exercise all three players with each hand on each finish, a full-speed baseline plant and a continuous three-dunk run. At release, the nearest vertex must be on the shooting hand. The ball check allows 1 mm of fingertip compression. The results cover the sampled plays.
+
+The [pickup tests](test/pickup.test.mjs) cover both sides of 1×1, body contact, contested shots, putbacks, clearing a defensive rebound and camera framing. They also cover all three players taking shots, free throws, possession after three makes, going over 21 and winning on a field goal or free throw. Run `node checks/clearance.mjs pickup` to check the animated players and ball through drives, crossovers, dunks by all three players, contests, set shots and changes of possession.
+
+The [lineup tests](test/lineup.test.mjs) cover the nine duels, player differences, URL handling and wins by either side. Run `node checks/clearance.mjs duels` to check both dunk styles with each hand in every pairing. For a longer [game simulation](checks/pickup-run.mjs), run `node checks/pickup-run.mjs 25 20261228`. Each round plays 36 duels and four games of 21 to completion with different guarding, release and contest inputs. Each miss must have exactly one rebound.
 
 For an optional browser check, keep `npm start` running on the default port. In a second terminal with WebGL 2 enabled in Chrome and Playwright CLI available, run the following from the project root. The [check](checks/browser.js) exercises both modes, both reads, all three matchups, keyboard navigation, camera controls, expanded play, reset and the math dialog at 1366, 390 and 320 pixels wide. It checks that Practice hides the answer before a pick, locks the first choice and clears feedback on retry. It also simulates an incomplete mesh download to verify the diagram fallback.
 
@@ -184,6 +237,8 @@ playwright-cli -s=nextread run-code --filename=checks/browser.js
 playwright-cli -s=nextread run-code --filename=checks/play.js
 playwright-cli -s=nextread run-code --filename=checks/touch.js
 playwright-cli -s=nextread run-code --filename=checks/team.js
+playwright-cli -s=nextread run-code --filename=checks/pickup.js
+playwright-cli -s=nextread run-code --filename=checks/lineup.js
 playwright-cli -s=nextread run-code --filename=checks/dunk.js
 playwright-cli -s=nextread close
 ```
@@ -196,6 +251,10 @@ The [dunk check](checks/dunk.js) also runs at a site root or on the standalone g
 
 The [teammate check](checks/team.js) uses keyboard and emulated touch at desktop, phone and landscape widths. It exercises a pick-and-roll into a layup, a wave-off, a backdoor catch, a pass to an open corner and the calls with the HUD hidden. It checks control spacing and confirms that a timed possession ignores these calls.
 
+The [pickup check](checks/pickup.js) uses the current site or offline file. It exercises keyboard and touch, the 3D and overhead courts, switching sides, pausing during a shot, resuming after visiting the board, the math dialog and reset. It checks a dunk and the next possession in each game, plays both to a win and rematch, keeps them separate in one tab and tests a visit to the board between free throws.
+
+The [matchup check](checks/lineup.js) uses the site or offline game to pick players, cancel, open bookmarked matchups, dunk, defend and resume with the right players and score. It checks the portraits in 3D and jersey numbers in the overhead fallback.
+
 The [touch check](checks/touch.js) uses Chrome’s mobile emulation to drive with one thumb and finish with the other on a layup and a dunk, pass while dribbling, switch hands, take consecutive shots, try photo mode, hide and restore controls and rotate the phone. The checks use `@playwright/cli` 0.1.26. To run without a global CLI, replace `playwright-cli` in each command with `npx --package @playwright/cli@0.1.26 playwright-cli`.
 
 ### Editing the 3D scene
@@ -206,7 +265,7 @@ Running the app only needs Node. The browser uses a prebuilt [mesh](public/sunse
 blender -b --factory-startup --python-exit-code 1 --python art/build.py -- --blend --still
 ```
 
-The [generator](art/build.py) reads the roster and timed starting position from [possession.mjs](public/possession.mjs). The [art guide](art/README.md) covers editing the six rigs, regenerating assets, checking the animated Blender take and sourcing the CC0 character data. The optional `--blend` flag saves `output/sunset.blend`. Add `--still` to render `output/drive.png` with Cycles. Local working files stay in the ignored output directory.
+The [generator](art/build.py) reads the roster and timed starting position from [possession.mjs](public/possession.mjs). The [art guide](art/README.md) covers editing the six rigs, regenerating assets, checking the animated Blender take and sourcing the CC0 character data. The optional `--blend` flag saves `output/sunset.blend` with editable animation. The **Ellis vs Vale** and **Game of 21** markers take you to the two pickup sequences. Add `--still` to render `output/drive.png` with Cycles. Local working files stay in the ignored output directory.
 
 The [game](public/game.mjs) advances in steps no larger than 1/120 second. [Ball movement](public/ball.mjs) models the push, free bounce, catch and spin. It limits how far a bounce can get from the hand during a sharp turn. [Footwork](public/motion.mjs) keeps contacts in court coordinates. [Animation](public/animation.mjs) places the joints and fingers relative to the moving ball, and [camera tracking](public/camera.mjs) follows the player and rim. The WebGL renderer deforms the same skinned geometry in the shadow, reflection and main rendering passes.
 
@@ -224,7 +283,7 @@ Movement and contact are approximations. The dribble stays under player control,
 
 ## Next milestone
 
-**First playtest.** Watch new players try a pick-and-roll on a keyboard and a phone without coaching. Check whether they can find the rolling teammate, take a second shot and return to practice after the challenge. Review the available reads with coaches before showing outcomes.
+**First playtest.** Watch new players choose a matchup, contest a shot, clear a rebound and return to 3×3 without coaching. Try the same sequence on a phone and a keyboard. In practice, check whether players can find the rolling teammate, take a second shot and return after the challenge. Review the available reads with coaches before showing outcomes.
 
 ## Research path
 

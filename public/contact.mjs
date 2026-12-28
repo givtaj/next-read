@@ -221,7 +221,8 @@ function room(g,h,q,d) {
 export function boxOut(g,dt) {
   const b=g.ball,f=g.flight;
   for (const q of g.players) {
-    if (q.id===g.owner || q.jump>0) continue;
+    // On a dead ball the shooter also has to step clear of the net.
+    if (q.jump>0 || (q.id===g.owner && !(g.match && f.made))) continue;
     const dx=q.x-b.x,dy=q.y-b.y,d=hypot(dx,dy);
     const low=ease((1.02-b.z)/.61)*ease((1.32-(f.elapsed-f.duration))/.302);
     // A long miss can cross the back shoulder of a player in pursuit.
@@ -270,10 +271,16 @@ export function separate(g,dt) {
       // Let a defender brush a screener, but not carry him along
       // the baseline from behind. Finish the last step before
       // locking the pick. The ball handler can still dislodge it.
-      const share=h.action==='dunk' ? 0 : h.route?.planted ? 0 : q.route?.planted ? 1 :
+      let share=h.action==='dunk' ? 0 : h.route?.planted ? 0 : q.route?.planted ? 1 :
         !holder && planting(h) ? 0 : !holder && planting(q) ? 1 :
         h.route?.role==='approach' && q.team==='defense' ? .277 :
         holder ? h.jump>0 ? .02 : g.phase==='live' ? .37-.336*rail : .115 : .5;
+      // The old shooter has no right of way on a live miss. A runner
+      // meeting a planted defender must go around, not carry him to the rim.
+      if (g.match && !h.jump && !q.jump && (g.phase==='live' || g.flight?.miss && !g.flight.loading)) {
+        const into=max(0,-h.vx*nx-h.vy*ny),back=max(0,q.vx*nx+q.vy*ny);
+        share=(.06+into)/(.12+into+back);
+      }
       const push=min(space-d,max(.813-d,dt*2.82));
       const closing=min(0,(h.vx-q.vx)*nx+(h.vy-q.vy)*ny);
       h.x+=nx*push*share;
