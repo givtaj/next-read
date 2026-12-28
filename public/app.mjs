@@ -1,11 +1,15 @@
 import { possession } from './possession.mjs';
+import { initialMode, route, navigate } from './navigation.mjs';
 import { fixture, solve } from './solver.mjs';
 
 const byId = id => document.getElementById(id);
+const practice = byId('practice');
 const traits = document.querySelectorAll('input[name="trait"]');
 const buttons = document.querySelectorAll('[data-action]');
+const reveals = document.querySelectorAll('[data-reveal]');
 const court = document.querySelector('.court');
 const explanation = byId('explanation');
+const cinema = byId('cinema');
 const percent = value => Math.round(value * 100) + '%';
 const points = value => value.toFixed(2);
 const range = (low, high, format) =>
@@ -63,8 +67,19 @@ function explain(result, finishChance) {
     : `You need ${threshold} at the rim to match Lin’s three. Against Vale, you’re at ${finishChance}.`);
 }
 
-function render() {
-  const trait = document.querySelector('input[name="trait"]:checked').value;
+function showPrompt() {
+  byId('finish-detail').textContent = 'Take on Vale for two';
+  byId('kick-detail').textContent = 'Find Lin for a corner three';
+  byId('verdict').textContent = 'Read the help';
+  byId('reason').textContent =
+    'How much trouble will Vale give you at the rim? Choose a play to reveal both values and the math.';
+  // Clear the last attempt in the cards and the shared help dialog.
+  for (const id of ['finish-value', 'kick-value', 'finish-equation', 'kick-equation', 'break-even']) {
+    byId(id).textContent = '';
+  }
+}
+
+function showValues(trait) {
   const result = solve(possession(trait));
   const { finish, kick, crossover } = result;
   const chance = range(...fixture.finish[trait], percent);
@@ -74,10 +89,6 @@ function render() {
   byId('finish-detail').textContent = `2 pts · ${chance} make`;
   byId('kick-detail').textContent = `3 pts · ${percent(1 - fixture.pass)} turnover risk`;
 
-  for (const button of buttons) {
-    button.setAttribute('aria-pressed', String(choice === button.dataset.action));
-  }
-  court.dataset.choice = choice ?? '';
   explain(result, chance);
 
   byId('finish-equation').textContent = `${chance} make × 2 = ${finishValue} pts`;
@@ -87,15 +98,59 @@ function render() {
     `The reads tie at ${points(kick)} ÷ 2 = ${percent(crossover)} finishing. The uncertain setting tests a range of possible make rates without assuming which is most likely.`;
 }
 
-for (const input of traits) input.addEventListener('change', render);
-for (const button of buttons) {
-  button.addEventListener('click', () => {
-    choice = button.dataset.action;
-    render();
-    byId('reason').scrollIntoView({ block: 'nearest' });
-  });
+function render() {
+  const trait = document.querySelector('input[name="trait"]:checked');
+  const waiting = practice.checked && !choice;
+  const locked = practice.checked && !!choice;
+  byId('instructions').textContent = practice.checked
+    ? 'Your first pick locks in your read and reveals both values. Choose Try again to repeat the matchup, or change Vale’s rim protection for a fresh attempt. The spacing, score and clock stay fixed.'
+    : 'Pick a read, then change only Vale’s rim protection. Your choice stays selected. The other five players, spacing, score and clock stay fixed.';
+  byId('read-title').textContent = locked ? 'Your read' : 'Choose your read';
+  byId('summary-label').textContent = waiting ? 'Practice' : 'Solver read';
+  byId('retry').hidden = !locked;
+  for (const element of reveals) element.hidden = waiting;
+  for (const button of buttons) {
+    button.setAttribute('aria-pressed', String(choice === button.dataset.action));
+    button.setAttribute('aria-disabled', String(locked));
+  }
+  court.dataset.choice = choice ?? '';
+  if (waiting) showPrompt();
+  else showValues(trait.value);
+
+  const mode = practice.checked ? 'Practice' : 'Compare';
+  byId('matchup').textContent = `${mode} · ${trait.value} rim protection`;
+  byId('call').textContent = waiting ? 'Drive or kick?' : byId('verdict').textContent;
+  byId('quick-finish').textContent = byId('finish-value').textContent;
+  byId('quick-kick').textContent = byId('kick-value').textContent;
+  byId('review').hidden = !choice;
 }
 
+for (const input of document.querySelectorAll('input[name="mode"], input[name="trait"]')) {
+  input.addEventListener('change', () => {
+    if (input.name === 'mode') {
+      const url = route();
+      url.searchParams.set('mode',practice.checked ? 'practice' : 'compare');
+      navigate(url);
+    }
+    if (practice.checked) choice = null;
+    render();
+  });
+}
+for (const button of buttons) {
+  button.addEventListener('click', () => {
+    if (practice.checked && choice) return;
+    choice = button.dataset.action;
+    render();
+    if (!cinema.open) byId('reason').scrollIntoView({ block: 'nearest' });
+  });
+}
+byId('review').addEventListener('click', () => cinema.close('review'));
+
+byId('retry').addEventListener('click', () => {
+  choice = null;
+  render();
+  buttons[0].focus();
+});
 byId('reset').addEventListener('click', () => {
   traits[0].checked = true;
   choice = null;
@@ -105,5 +160,7 @@ for (const id of ['help', 'math']) {
   byId(id).addEventListener('click', () => explanation.showModal());
 }
 
+const mode = initialMode();
+byId(mode === 'practice' ? 'practice' : 'compare').checked = true;
 drawBoard(possession('strong'));
 render();

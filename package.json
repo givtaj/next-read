@@ -2,9 +2,10 @@
   "name": "next-read",
   "version": "0.1.0",
   "private": true,
-  "description": "A matchup-aware 3-on-3 possession solver for one fictional drive.",
+  "description": "Untimed 3-on-3 basketball practice, a playable timed possession and a matchup-aware decision solver.",
   "scripts": {
     "start": "node server.mjs",
+    "release": "node scripts/release.mjs",
     "test": "node --test"
   },
   "engines": { "node": ">=20" }

@@ -1,0 +1,42 @@
+NEXT READ   /   SUNSET PARK
+3×3 basketball for one player
+
+Extract the ZIP and open “Next Read.html” in a current desktop browser.
+Everything is in the file. You can play offline. The 3D court uses WebGL 2.
+If 3D is unavailable you can still play on the overhead court.
+
+YOU HAVE THE BALL
+
+Move with WASD or the arrows. Hold Shift to sprint. Tap X to cross over.
+On a touch screen, drag the stick and push all the way to sprint.
+
+Shoot by holding Space or Shoot. Let go as the line crosses the green
+zone. Near the rim, tap for a layup. Pass with Q or E or tap a name.
+You take over on the catch. Hold Shoot during the pass to shoot in stride.
+
+TRY A PICK AND ROLL
+
+Press Z or tap Screen. Wait for Set over Ellis. Sprint right, turn toward
+the rim and pass to Ellis on the roll. B or Cut sends a teammate backdoor.
+On a pick, the same control calls a slip or roll. Z clears the play.
+
+AT YOUR PACE
+
+After a make or miss, the ball comes back. Keep practicing as long as
+you like. Tap your makes / attempts for the last 40 shots. Press P or
+Pause for your chart and controls. H hides or restores the HUD.
+F freezes the court for a photo. C changes the camera.
+R starts over. A new run clears your numbers for this matchup.
+
+Try the 6.4s challenge to break an 18–18 tie. Reads opens the board where
+you can compare two decisions using fictional demonstration probabilities.
+Return to 3×3 in the same tab to resume practice for the selected matchup.
+Reloading or closing the page clears your runs. There is no account.
+
+CREDITS
+
+The teams and players are fictional. The base human mesh, rig data and
+head maps use CC0 assets from MakeHuman and MPFB. Base mesh credits go
+to Data Collection AB, Joel Palmius, Jonas Hauquier and the MakeHuman Team.
+https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+https://github.com/makehumancommunity/mpfb2/blob/30c159e4632ce72a6c0c6ec9650987cf432608cc/LICENSE.ASSETS.md

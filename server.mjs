@@ -1,10 +1,36 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
 
 // Serve only the assets used by the demo. Keep the checkout and .git private.
-const assets = new Map([
+export const assets = new Map([
   ['/', 'text/html'],
   ['/app.mjs', 'text/javascript'],
+  ['/navigation.mjs', 'text/javascript'],
+  ['/assets.mjs', 'text/javascript'],
+  ['/practice.mjs', 'text/javascript'],
+  ['/map.mjs', 'text/javascript'],
+  ['/sunset.jpg', 'image/jpeg'],
+  ['/viewer.mjs', 'text/javascript'],
+  ['/renderer.mjs', 'text/javascript'],
+  ['/game.mjs', 'text/javascript'],
+  ['/ball.mjs', 'text/javascript'],
+  ['/contact.mjs', 'text/javascript'],
+  ['/defense.mjs', 'text/javascript'],
+  ['/offense.mjs', 'text/javascript'],
+  ['/replay.mjs', 'text/javascript'],
+  ['/roster.mjs', 'text/javascript'],
+  ['/play.mjs', 'text/javascript'],
+  ['/play.css', 'text/css'],
+  ['/audio.mjs', 'text/javascript'],
+  ['/animation.mjs', 'text/javascript'],
+  ['/motion.mjs', 'text/javascript'],
+  ['/camera.mjs', 'text/javascript'],
+  ['/heads.jpg', 'image/jpeg'],
+  ['/lettering.png', 'image/png'],
+  ['/rig.json', 'application/json'],
+  ['/viewer.css', 'text/css'],
+  ['/sunset.bin.gz', 'application/octet-stream'],
   ['/solver.mjs', 'text/javascript'],
   ['/possession.mjs', 'text/javascript'],
   ['/style.css', 'text/css'],
@@ -12,8 +38,9 @@ const assets = new Map([
   ['/mark.svg', 'image/svg+xml'],
 ]);
 
-const server = createServer(async (req, res) => {
-  const path = req.url.split('?')[0];
+export const serve = () => createServer(async (req, res) => {
+  const request = req.url.split('?')[0];
+  const path = request==='/index.html' ? '/' : request;
   if (!assets.has(path) || !['GET', 'HEAD'].includes(req.method)) {
     res.writeHead(404).end('Not found');
     return;
@@ -21,8 +48,10 @@ const server = createServer(async (req, res) => {
   try {
     const file = path === '/' ? '/index.html' : path;
     const body = await readFile(new URL('./public' + file, import.meta.url));
+    const mesh = path === '/sunset.bin.gz';
     res.writeHead(200, {
-      'Content-Type': assets.get(path) + '; charset=utf-8',
+      'Content-Type': assets.get(path) + (mesh || path.endsWith('.jpg') || path.endsWith('.png') ? '' : '; charset=utf-8'),
+      ...(mesh && { 'Content-Encoding': 'gzip' }),
       'Cache-Control': 'no-store',
     }).end(body);
   } catch {
@@ -30,6 +59,9 @@ const server = createServer(async (req, res) => {
   }
 });
 
-server.listen(Number(process.env.PORT ?? 4173), '127.0.0.1', () => {
-  console.log('Next Read is running at http://127.0.0.1:' + server.address().port);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const server = serve();
+  server.listen(Number(process.env.PORT ?? 4173), '127.0.0.1', () => {
+    console.log('Next Read is running at http://127.0.0.1:' + server.address().port);
+  });
+}

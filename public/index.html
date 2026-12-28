@@ -4,19 +4,51 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#111214">
-  <title>Next Read · 3-on-3 possession solver</title>
-  <link rel="icon" href="/mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/app.mjs"></script>
+  <title>Next Read · Sunset Park</title>
+  <meta name="application-name" content="Next Read">
+  <meta name="application-version" content="0.1.0">
+  <meta name="description" content="Play free 3×3 basketball at Sunset Park. Cross over, call a screen, or beat the clock in a tied game with 6.4 seconds left.">
+  <link rel="icon" href="./mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./viewer.css">
+  <link rel="stylesheet" href="./play.css">
+  <script type="module" src="./app.mjs"></script>
+  <script type="module" src="./viewer.mjs"></script>
 </head>
 <body>
+  <section id="opening" aria-label="Opening Next Read">
+    <img class="opening-cover" src="./sunset.jpg" alt="" fetchpriority="high">
+    <div class="opening-copy">
+      <div class="opening-brand"><img src="./mark.svg" width="36" height="36" alt=""> NEXT READ</div>
+      <strong>Sunset<br>Park</strong>
+      <div class="opening-status" role="status">Opening the court</div>
+      <button id="use-map" hidden>Play overhead now <span aria-hidden="true">→</span></button>
+      <noscript>Enable JavaScript to play Next Read.</noscript>
+    </div>
+  </section>
   <header>
     <div class="wrap topbar">
-      <div class="brand"><img src="/mark.svg" width="32" height="32" alt="">Next Read</div>
+      <div class="brand"><img src="./mark.svg" width="32" height="32" alt="">Next Read</div>
       <span class="product">3-on-3 possession solver</span>
-      <button id="help" class="quiet" aria-haspopup="dialog">
+      <div class="modes" role="radiogroup" aria-label="Mode">
+        <label>
+          <input type="radio" name="mode" id="compare" value="compare" checked>
+          <span>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="6" height="14" rx="1.5"/><rect x="12" y="3" width="6" height="14" rx="1.5"/></svg>
+            Compare
+          </span>
+        </label>
+        <label>
+          <input type="radio" name="mode" id="practice" value="practice">
+          <span>
+            <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="4"/><circle cx="10" cy="10" r="1" fill="currentColor" stroke="none"/></svg>
+            Practice
+          </span>
+        </label>
+      </div>
+      <button id="help" class="quiet" aria-haspopup="dialog" aria-label="How it works">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 4.1 1.9Q12 12.5 12 14M12 17v-.1"/></svg>
-        How it works
+        <span>How it works</span>
       </button>
     </div>
   </header>
@@ -24,6 +56,14 @@
   <main class="wrap">
     <div class="intro">
       <h1>Drive or kick?</h1>
+      <button id="open-run" aria-haspopup="dialog" title="Play 3-on-3 without a shot clock">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c-2-3-3-5-6-5a5 5 0 0 0 0 10c5 0 7-10 12-10a5 5 0 0 1 0 10c-3 0-4-2-6-5Z"/></svg>
+        <span>3×3 practice</span>
+      </button>
+      <button id="launch" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l14-8z" fill="currentColor"/></svg>
+        Play possession
+      </button>
       <button id="reset" class="quiet">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 6M4 4v6h6"/></svg>
         Reset
@@ -42,22 +82,49 @@
           </div>
           <div class="clock"><span class="eyebrow">Shot clock</span><strong id="clock"></strong></div>
         </div>
-        <svg class="court" viewBox="0 0 800 654" role="img" aria-labelledby="court-title court-desc">
-          <title id="court-title">Half court with two routes from #7</title>
-          <desc id="court-desc">Three on three. #7 has the ball in the paint with #32 helping at the rim. #11 is open in the left corner. #22 spaces to the right while #4 trails and #15 guards the wing.</desc>
-          <defs>
-            <marker id="arrow" markerWidth="5" markerHeight="5" refX="4.3" refY="2.5" orient="auto" viewBox="0 0 5 5">
-              <path d="M0 0L5 2.5L0 5L1.3 2.5Z" fill="#19222c"/>
-            </marker>
-          </defs>
-          <image href="/court.svg" width="800" height="654"/>
-          <g class="routes">
-            <path id="finish-line" d="M437 228Q455 165 416 124"/>
-            <path id="kick-line" d="M382 249Q248 221 106 144" stroke-dasharray="14 14"/>
-          </g>
-          <g id="players"></g>
-          <image class="ball" href="/mark.svg" x="431" y="229" width="38" height="38"/>
-        </svg>
+        <div class="stage">
+          <svg class="court" viewBox="0 0 800 654" role="img" aria-labelledby="court-title court-desc">
+            <title id="court-title">Half court with two routes from #7</title>
+            <desc id="court-desc">Three on three. #7 has the ball in the paint with #32 helping at the rim. #11 is open in the left corner. #22 spaces to the right while #4 trails and #15 guards the wing.</desc>
+            <defs>
+              <marker id="arrow" markerWidth="5" markerHeight="5" refX="4.3" refY="2.5" orient="auto" viewBox="0 0 5 5">
+                <path d="M0 0L5 2.5L0 5L1.3 2.5Z" fill="#19222c"/>
+              </marker>
+            </defs>
+            <image href="./court.svg" width="800" height="654"/>
+            <g class="routes">
+              <path id="finish-line" d="M437 228Q455 165 416 124"/>
+              <path id="kick-line" d="M382 249Q248 221 106 144" stroke-dasharray="14 14"/>
+            </g>
+            <g id="players"></g>
+            <image class="ball" href="./mark.svg" x="431" y="229" width="38" height="38"/>
+          </svg>
+          <div class="scene" hidden>
+            <canvas id="park" tabindex="0" aria-label="Sunset Park, 3D court" aria-describedby="court-desc camera-help" title="Drag or use arrow keys to orbit"></canvas>
+            <span id="camera-help" class="sr-only">Drag or use arrow keys to orbit. Press Home to restore the wide camera.</span>
+            <svg class="trails" aria-hidden="true">
+              <path id="shot-path" pathLength="1"/><path id="pass-path"/>
+            </svg>
+            <div class="tags" aria-hidden="true"></div>
+          </div>
+          <div class="view-tools" hidden>
+            <label class="camera">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="M15 10l7-4v12l-7-4"/></svg>
+              <select id="angle" aria-label="Camera angle">
+                <option value="wide">Wide</option>
+                <option value="drive">Drive</option>
+                <option value="corner">Corner</option>
+                <option value="high">Overhead</option>
+                <option value="custom" disabled hidden>Custom</option>
+              </select>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+            </label>
+            <button id="diagram">Diagram</button>
+            <button id="expand" aria-label="Expand court" title="Expand court" aria-haspopup="dialog">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></svg>
+            </button>
+          </div>
+        </div>
       </section>
 
       <section class="controls" aria-label="Solve the possession">
@@ -72,16 +139,16 @@
         </fieldset>
 
         <div class="reads">
-          <div class="row"><h2>Choose your read</h2><span class="eyebrow">Expected pts</span></div>
+          <div class="row"><h2 id="read-title">Choose your read</h2><span class="eyebrow" data-reveal hidden>Expected pts</span></div>
           <button class="action" data-action="finish" aria-pressed="false">
             <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M4 10V4h24v6M4 14h24M7 14l3 13h12l3-13M10 15l11 12m1-12L11 27M8 21h16"/></svg>
             <span class="option">Finish at the rim<small id="finish-detail"></small></span>
-            <strong id="finish-value"></strong><span class="sr-only">expected points</span>
+            <span class="value" data-reveal hidden><strong id="finish-value"></strong><span class="sr-only">expected points</span></span>
           </button>
           <button class="action" data-action="kick" aria-pressed="false">
             <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="24" cy="24" r="4"/><path d="M19 19l-2-2m-4-4L5 5m0 12V5h12"/></svg>
             <span class="option">Kick out<small id="kick-detail"></small></span>
-            <strong id="kick-value"></strong><span class="sr-only">expected points</span>
+            <span class="value" data-reveal hidden><strong id="kick-value"></strong><span class="sr-only">expected points</span></span>
           </button>
         </div>
 
@@ -89,11 +156,12 @@
           <div class="row">
             <div class="eyebrow solver-label">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20v-6m6 6V9m6 11V4"/></svg>
-              Solver read
+              <span id="summary-label"></span>
             </div>
-            <button id="math" aria-haspopup="dialog">See the math
+            <button id="math" aria-haspopup="dialog" data-reveal hidden>See the math
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
             </button>
+            <button id="retry" hidden>Try again</button>
           </div>
           <div role="status" aria-atomic="true">
             <h2 id="verdict"></h2>
@@ -106,6 +174,197 @@
     <noscript>Enable JavaScript to compare these reads.</noscript>
   </main>
 
+  <dialog id="arena" aria-label="Play possession" tabindex="-1">
+    <div id="game-world"></div>
+    <div id="game-overlay">
+      <div class="game-brand">
+        <img src="./mark.svg" width="38" height="38" alt="">
+        <div><strong>NEXT READ</strong><small>Sunset Park</small></div>
+      </div>
+      <div id="ready-tools">
+        <button id="open-roster" title="View players (V)" aria-label="View players">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="7" r="4"/><path d="M2 21v-2a8 7 0 0 1 16 0v2M17 4a4 4 0 0 1 0 7m2 3q4 1 3 6"/></svg>
+          Players <kbd>V</kbd>
+        </button>
+        <button id="quick-run">
+          <svg class="timer-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="8"/><path d="M10 2h4M12 2v3M18 7l2-2M12 10v4l3 2"/></svg>
+          <svg class="practice-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c-2-3-3-5-6-5a5 5 0 0 0 0 10c5 0 7-10 12-10a5 5 0 0 1 0 10c-3 0-4-2-6-5Z"/></svg>
+          <span>6.4s challenge</span>
+        </button>
+        <button id="quick-board" title="Study the decision">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v7h6V4M5 8a7 7 0 0 0 14 0"/></svg>
+          Reads
+        </button>
+      </div>
+      <div class="game-score">
+        <div class="game-home">You <b id="home">18</b></div>
+        <div class="timer"><span id="seconds">6.4</span><small>Shot clock</small></div>
+        <div class="game-away"><b id="away">18</b> CPU</div>
+        <div class="clock-line"></div>
+      </div>
+      <button id="run-score" hidden title="View shot chart" aria-controls="run-stats">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12c-2-3-3-5-6-5a5 5 0 0 0 0 10c5 0 7-10 12-10a5 5 0 0 1 0 10c-3 0-4-2-6-5Z"/></svg>
+        <span>3×3 practice</span>
+        <span id="made"></span>
+      </button>
+      <div class="game-tools">
+        <button id="sound" title="Mute sound" aria-label="Mute sound">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="loud" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path class="quiet-sound" d="m16 10 5 5m0-5-5 5"/></svg>
+        </button>
+        <button id="game-camera" aria-label="High camera" title="High camera (C)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3q2 0 2 2v9q0 2-2 2H4q-2 0-2-2V9q0-2 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+        </button>
+        <button id="pause-game" aria-label="Pause game" title="Pause (P)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14m8-14v14" stroke-width="4"/></svg>
+        </button>
+        <button id="leave-game" aria-label="Exit to the read board" title="Return to the read board">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+      </div>
+      <div id="pass-options">
+        <button class="dish"><kbd>Q</kbd><span></span></button>
+        <button class="dish"><kbd>E</kbd><span></span></button>
+      </div>
+      <div id="charge" hidden><div class="green-zone"></div><i></i></div>
+      <div id="timing" hidden></div>
+      <canvas id="radar" width="360" height="288" aria-label="Live half-court map"></canvas>
+      <div id="game-guide">
+        <strong id="tip">Move to start</strong>
+        <div class="key-guide">
+          <span><kbd>WASD</kbd> Move</span><span><kbd>Shift</kbd> Sprint</span>
+          <span><kbd>Q</kbd><kbd>E</kbd> Pass</span><span><kbd>Space</kbd> Hold &amp; release on green</span>
+        </div>
+        <div class="touch-guide">Drag to move · Tap a name to pass<br>Hold Shoot and release on green</div>
+      </div>
+      <div id="stick" aria-hidden="true"><div></div></div>
+      <div id="team-calls" role="group" aria-label="Call a teammate" hidden>
+        <button id="screen" aria-keyshortcuts="Z" title="Call a screen (Z)">
+          <kbd>Z</kbd>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V9c0-3 2-5 5-5h10M14 1l4 3-4 3M10 12h10m-5 0v9"/></svg>
+          <span>Screen</span>
+        </button>
+        <button id="cut" aria-keyshortcuts="B" title="Call a cut (B)">
+          <kbd>B</kbd>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19l9-4-3-7 11-5m-6 0h6l-3 6"/></svg>
+          <span>Cut</span>
+        </button>
+      </div>
+      <button id="cross" aria-label="Crossover" title="Crossover (X)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 7H3m5-5L3 7l5 5M3 17h18m-5-5 5 5-5 5"/></svg>
+        <kbd>X</kbd>Cross
+      </button>
+      <button id="shoot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><strong>Shoot</strong><small>Hold</small></button>
+      <div id="game-menu" hidden>
+        <div class="game-card">
+          <div class="play-actions">
+            <small id="play-summary"></small>
+            <h2 id="play-result"></h2>
+            <p id="play-detail"></p>
+            <div class="game-actions">
+              <button id="resume">Resume</button>
+              <button id="replay">Play again</button>
+              <button id="watch">Replay</button>
+            </div>
+            <div class="practice-views" id="view-buttons">
+              <button id="court-only" hidden aria-pressed="false">Hide HUD <kbd>H</kbd></button>
+              <button id="photo-mode" hidden>Photo mode <kbd>F</kbd></button>
+            </div>
+            <div class="switch-game">
+              <button id="change-run">Start 3×3 practice</button>
+              <button id="back-to-board">Read board</button>
+            </div>
+          </div>
+          <section id="run-panel" aria-label="Practice details" hidden>
+            <div class="run-tabs" role="group" aria-label="Practice view">
+              <button id="stats-tab" aria-controls="run-stats">Shot chart</button>
+              <button id="controls-tab" aria-controls="run-controls">How to play</button>
+            </div>
+            <div id="run-stats" hidden>
+              <div class="run-numbers">
+                <div><b id="shot-total">0 / 0</b><span>Made</span></div>
+                <div><b id="shooting-rate">—</b><span>Shooting</span></div>
+                <div><b id="three-total">0 / 0</b><span>Threes</span></div>
+                <div><b id="best-run">0</b><span>Best streak</span></div>
+              </div>
+              <svg id="shot-chart" role="img" aria-label="Recent shot locations" viewBox="-8.1 -.45 16.2 13.1">
+                <defs>
+                  <g id="make"><circle r=".21" fill="#63ffda" stroke="#031e20" stroke-width=".08"/></g>
+                  <g id="miss" stroke-linecap="round">
+                    <path d="M-.15-.15 .15.15M-.15.15 .15-.15" stroke="#21152a" stroke-width=".23"/>
+                    <path d="M-.15-.15 .15.15M-.15.15 .15-.15" stroke="#ff976b" stroke-width=".115"/>
+                  </g>
+                </defs>
+                <g stroke="#6286aa" stroke-width=".055" fill="none">
+                  <rect x="-7.56" width="15.12" height="12.2" fill="#13243b"/>
+                  <path fill="#20354b" d="M-2.4 0h4.8v5.78h-4.8z"/>
+                  <path d="M-1.8 5.78a1.8 1.8 0 0 0 3.6 0M-6.48 0v4.3a7 7 0 0 0 12.96 0V0"/>
+                  <path stroke-dasharray=".22 .17" d="M-1.8 5.78a1.8 1.8 0 0 1 3.6 0"/>
+                  <path d="M-1.28 1.66a1.28 1.28 0 0 0 2.56 0M-.94 1.22H.94" stroke="#acc1d9"/>
+                  <circle cy="1.66" r=".24" stroke="#ffb57d" stroke-width=".095"/>
+                </g>
+                <g id="shot-marks"></g>
+                <circle id="last-marker" r=".355" fill="none" stroke="#fff" stroke-width=".068"/>
+              </svg>
+              <div class="shot-key"><span id="chart-range"></span><span class="made-key">● Make</span>
+                <span class="miss-key">× Miss</span><span id="last-shot"></span></div>
+            </div>
+            <div id="run-controls" hidden>
+              <dl class="controls-list">
+                <div><dt>Move</dt><dd><span class="keys">WASD or arrows · Shift to sprint</span><span class="touch">Drag the stick. Push far to sprint.</span></dd></div>
+                <div><dt>Pass</dt><dd><span class="keys">Q or E to pass to the marked player.</span><span class="touch">Tap a teammate’s name.</span></dd></div>
+                <div><dt>Shoot</dt><dd>Hold <span class="keys">Space</span><span class="touch">Shoot</span> and release on green. Tap near the rim for a layup.</dd></div>
+                <div><dt>Cross</dt><dd><span class="keys">X</span><span class="touch">Tap Cross</span> to switch hands.</dd></div>
+                <div><dt>Screen</dt><dd><span class="keys">Z</span><span class="touch">Tap Screen</span>, wait for <b>Set</b>, then drive past the pick.</dd></div>
+                <div><dt>Cut</dt><dd><span class="keys">B</span><span class="touch">Tap Cut</span> for a rim cut. During a pick, call a slip or roll.</dd></div>
+              </dl>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div id="playback" hidden>
+        <strong>Replay · ½×</strong>
+        <button id="freeze">Pause</button>
+        <input type="range" min="0" max="1" step=".001" value="0" id="scrub" aria-label="Replay position">
+        <button id="end-watch">Done</button>
+      </div>
+      <section id="roster" aria-label="Player view" hidden>
+        <button id="save-photo" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+          <span id="save-label">Save photo</span>
+        </button>
+        <div class="roster-name" aria-live="polite">
+          <div class="kit"><b id="team-name"></b> <span id="player-number"></span></div>
+          <h2><span id="first-name"></span><strong id="last-name"></strong></h2>
+          <div id="position"></div>
+        </div>
+        <div class="roster-select">
+          <button id="prev-player" aria-label="Previous player"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+          <span id="player-index" aria-live="polite"></span>
+          <button id="next-player" aria-label="Next player"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button>
+        </div>
+        <div class="roster-view">
+          <span>Drag to rotate</span>
+          <button id="zoom-out" aria-label="Zoom out">−</button>
+          <button id="zoom-in" aria-label="Zoom in">+</button>
+        </div>
+        <button id="back-to-game">Back to game <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></button>
+      </section>
+    </div>
+  </dialog>
+
+  <dialog id="cinema" aria-label="Expanded court">
+    <div class="hud">
+      <div>
+        <div class="eyebrow" id="matchup"></div>
+        <strong id="call" aria-live="polite"></strong>
+      </div>
+      <div class="play">
+        <button data-action="finish">Finish <span data-reveal hidden id="quick-finish"></span></button>
+        <button data-action="kick">Kick out <span data-reveal hidden id="quick-kick"></span></button>
+        <button id="review" hidden>Review</button>
+      </div>
+    </div>
+  </dialog>
   <dialog id="explanation" aria-labelledby="dialog-title">
     <form method="dialog">
       <button class="close" aria-label="Close explanation" autofocus>
@@ -113,16 +372,21 @@
       </button>
     </form>
     <h2 id="dialog-title">How it works</h2>
-    <p>Pick a read, then change only Vale’s rim protection. Your choice stays selected. The other five players, spacing, score and clock stay fixed.</p>
-    <h3>Expected points</h3>
-    <p>Multiply the chance of scoring by the points earned. A failed pass or missed shot ends the play with zero.</p>
-    <dl>
-      <dt>Finish at the rim</dt>
-      <dd id="finish-equation"></dd>
-      <dt>Kick out to Lin</dt>
-      <dd id="kick-equation"></dd>
-    </dl>
-    <p id="break-even"></p>
+    <p id="instructions"></p>
+    <p><b>Play possession</b> starts a separate arcade game. Move with WASD, arrows or the touch stick. Pass with Q or E, then control the receiver. Hold Space or Shoot and release in the green zone. Tap near the basket for a layup.</p>
+    <p><b>3×3 practice</b> has no shot clock. Tap Screen (Z) and wait for Set, then turn the corner. Tap Cut (B) for a backdoor cut, Slip before a pick sets or Roll after it sets. Clear (Z) waves off the play.</p>
+    <p>Hold Shoot as the pass arrives to start the meter on the catch. Release quickly near the rim for a layup. Move to your next spot after a make or miss. H hides or restores the controls. Click or tap the court to bring them back.</p>
+    <div data-reveal hidden>
+      <h3>Expected points</h3>
+      <p>Multiply the chance of scoring by the points earned. A failed pass or missed shot ends the play with zero.</p>
+      <dl>
+        <dt>Finish at the rim</dt>
+        <dd id="finish-equation"></dd>
+        <dt>Kick out to Lin</dt>
+        <dd id="kick-equation"></dd>
+      </dl>
+      <p id="break-even"></p>
+    </div>
     <p>These hand-picked probabilities illustrate one possession. They are not real player estimates. No fouls, rebounds or follow-up plays are modeled. The solver compares decisions before any shot goes up.</p>
   </dialog>
 </body>

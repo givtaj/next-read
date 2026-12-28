@@ -1,0 +1,722 @@
+import { createGame, step, shoot, pass, crossover, targets, warmup, incoming, callPlay } from './game.mjs';
+import { possession } from './possession.mjs';
+import { drawMap } from './map.mjs';
+import { createAudio } from './audio.mjs';
+import { initialMode, route, navigate } from './navigation.mjs';
+import { practiceRuns, showChart } from './practice.mjs';
+import { recordPossession, courtside } from './replay.mjs';
+import { setupRoster } from './roster.mjs';
+import { follow, cameraView, project } from './camera.mjs';
+
+const byId = id => document.getElementById(id);
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const arena = byId('arena');
+const menu = byId('game-menu');
+const world = byId('game-world');
+const shot = byId('shoot');
+const shotLabel = shot.querySelector('strong');
+const shotHelp = shot.querySelector('small');
+const cross = byId('cross');
+const calls = byId('team-calls');
+const screenCall = byId('screen');
+const cutCall = byId('cut');
+const stick = byId('stick');
+const dishes = [...arena.querySelectorAll('.dish')];
+const clockLine = arena.querySelector('.clock-line');
+const meter = byId('charge');
+const zone = meter.querySelector('.green-zone');
+const marker = meter.querySelector('i');
+const timing = byId('timing');
+const score = arena.querySelector('.game-score');
+const guide = byId('game-guide');
+const { score: startScore, clock: duration } = possession('strong');
+const getPlayer = (g, id=g.owner) => g.players.find(p => p.id === id);
+const clockText = seconds => (Math.ceil(seconds*10)/10).toFixed(1);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const audio = createAudio();
+const showText = (node,value) => {
+  if (node.textContent!==value) node.textContent=value;
+};
+
+function updateCalls(game,active) {
+  const play=game.play;
+  const pick=play?.role==='approach' || play?.role==='screen';
+  const role=play?.set ? 'screen' : play?.role==='screen' ? 'approach' : play?.role ?? '';
+  const teammate=String(play?.id ?? '');
+  if (arena.dataset.play!==role) arena.dataset.play=role;
+  if (arena.dataset.mate!==teammate) arena.dataset.mate=teammate;
+  calls.hidden=!game.practice || !active;
+  if (calls.hidden) return;
+  const label=play ? 'Clear' : 'Screen';
+  const cut=pick ? play.set ? 'Roll' : 'Slip' : 'Cut';
+  screenCall.disabled=!play && game.range<3.9;
+  cutCall.disabled=play ? !pick : game.range<2.86;
+  if (screenCall.getAttribute('aria-pressed')!==String(!!play)) {
+    screenCall.setAttribute('aria-pressed',String(!!play));
+    screenCall.title=play ? 'Clear the play (Z)' : 'Call a screen (Z)';
+  }
+  showText(screenCall.lastElementChild,label);
+  if (cutCall.lastElementChild.textContent!==cut) {
+    showText(cutCall.lastElementChild,cut);
+    cutCall.title=(pick ? play.set ? 'Roll to the rim' : 'Slip the screen' : 'Call a cut')+' (B)';
+  }
+  cutCall.classList.toggle('call-ready',pick);
+}
+
+const tags={approach:'Pick',screen:'Set',roll:'Roll',slip:'Slip',pop:'Pop',
+  give:'Go',dive:'Cut',backdoor:'Cut'};
+
+// Prefer a label above the teammate. If that would cover the handler,
+// the hoop or another control, try the nearest free edge of each box.
+function labelSpace(x,y,w,top,bottom,avoid) {
+  const left=clamp(x,53,w-53), high=clamp(y-21,top,bottom);
+  const xs=[left],ys=[high];
+  for (const [cx,cy,dx,dy] of avoid) {
+    if (cx-dx>=53) xs.push(cx-dx);
+    if (cx+dx<=w-53) xs.push(cx+dx);
+    if (cy-dy>=top) ys.push(cy-dy);
+    if (cy+dy<=bottom) ys.push(cy+dy);
+  }
+  let best=Infinity,spot;
+  for (const u of xs) for (const v of ys) {
+    let cost=(u-left)**2+(v-high)**2+(v>high ? 438 : 0);
+    // An arrow for an off-camera teammate should stay on that edge.
+    if ((x<22 || x>w-22) && u!==left) cost+=1e5;
+    if (cost>=best) continue;
+    for (const [cx,cy,dx,dy,penalty] of avoid) {
+      if (Math.abs(cx-u)<dx-.01 && Math.abs(cy-v)<dy-.01) cost+=penalty ?? 1e6;
+    }
+    if (!cost) return [u,v];
+    if (cost<best) { best=cost; spot=[u,v]; }
+  }
+  return spot;
+}
+
+function updateHud(game, locate, w, h, ready) {
+  const p = getPlayer(game);
+  const active = game.phase === 'live';
+  const gathering = game.phase === 'gather';
+  const hand=p.hand>0 ? 'right' : 'left';
+  if (arena.dataset.owner!==String(game.owner)) arena.dataset.owner=game.owner;
+  if (arena.dataset.phase!==game.phase) arena.dataset.phase=game.phase;
+  if (arena.dataset.hand!==hand) arena.dataset.hand=hand;
+  updateCalls(game,active);
+  cross.hidden = !active;
+  cross.disabled = !!game.cross || game.time<p.nextCross;
+  if (game.practice) {
+    const {made,shots} = game.practice;
+    const counter=byId('made');
+    const tally=made+' / '+shots;
+    if (counter.textContent!==tally) {
+      byId('run-score').toggleAttribute('data-long',shots>=100);
+      counter.textContent=tally;
+      byId('run-score').setAttribute('aria-label','View shot chart, '+made+' makes in '+shots+' shots');
+    }
+  } else {
+    showText(byId('seconds'),clockText(game.clock));
+    showText(byId('home'),String(startScore[0]+game.points));
+    showText(byId('away'),String(startScore[1]));
+    clockLine.style.transform = 'scaleX('+game.clock/duration+')';
+    score.classList.toggle('urgent',game.clock<2);
+  }
+  shot.classList.toggle('winding',gathering || !!game.shootOnCatch);
+  shot.hidden = !active && !gathering && !incoming(game);
+  const close=active ? game.range<=1.65 : gathering && game.atRim && game.meter<.32;
+  showText(shotLabel,close ? 'Layup' : 'Shoot');
+  const release=close && gathering && !game.released && game.practice;
+  showText(shotHelp,release ? 'Release' : close ? 'Tap' : 'Hold');
+  byId('pass-options').hidden = !active;
+  guide.hidden = !active || (game.practice && !ready);
+  if (active) {
+    const surname = p.name.split(' ').at(-1);
+    if (!guide.hidden) showText(byId('tip'),ready ? (game.practice ? 'No clock · Move to start' : 'Move to start') :
+      '#'+p.id+' '+surname+'  ·  '+(game.cross ? 'Crossover' : game.range<=1.65 ? 'Tap for a layup' :
+       game.coverage>.65 ? 'Tight defense' : game.coverage>.28 ? 'Contested' : 'Open'));
+    const [px,py] = locate(p,1.97);
+    const [,feet] = locate(p,0);
+    const [rx,ry] = locate({x:0,y:-1.66},3.1);
+    const safeTop = h<=500 ? 82 : 90;
+    const safeBottom = w<=560 && h>500 ? h*.70-29 : Math.max(136,h-145);
+    const avoid = [
+      [px, (py+feet)/2, clamp(.28*(feet-py),28,98)+44, Math.abs(feet-py)/2+29],
+      [rx, ry, w<=560 ? 56 : 71, 48],
+    ];
+    if (ready) {
+      // The shortcuts move into the top bar on landscape phones. Leave
+      // room for the entire row, including alternate labels after a switch.
+      for (const box of [byId('ready-tools'), guide]) {
+        const {left,top,width,height} = box.getBoundingClientRect();
+        if (width) avoid.push([left+width/2,top+height/2,width/2+49,height/2+24,1e8]);
+      }
+    }
+    if (game.practice) {
+      const touch=w<=720 || h<=500;
+      avoid.push([w,h,touch ? 219 : 261,h<=500 ? 173 : 214,1e8]);
+    }
+    if (game.practice) {
+      // Keep tags above the head, including defenders passing behind
+      // the cutter. Offscreen players still get their edge buttons.
+      for (const q of game.players) {
+        if (q===p) continue;
+        const [cx,cy]=locate(q,1.82+q.jump);
+        if (cx< -20 || cx>w+20 || cy<0 || cy>h) continue;
+        const [,floor]=locate(q,0);
+        const size=clamp(.127*Math.abs(floor-cy),9,38);
+        avoid.push([cx,cy-5,42+size,26+size,q.team==='offense' ? 6e4 : 7e3]);
+      }
+      const [x,y]=locate(game.ball,game.ball.z);
+      avoid.push([x,y,68,42,1e5]);
+    }
+    // Place the called player first. Preserve the left/right keys
+    // and button identities even when a cutter switches sides.
+    const options=targets(game);
+    const order=game.play?.id===options[1] ? [1,0] : [0,1];
+    for (const i of order) {
+      const id=options[i];
+      const mate = getPlayer(game,id);
+      const button = dishes[i];
+      const name = mate.name.split(' ').at(-1);
+      const [x,y] = locate(mate,2.13);
+      const label=game.play?.id===id ? mate.route?.role==='seal' ? 'Seal' : tags[arena.dataset.play] : null;
+      if (label && label!==button.dataset.call) button.dataset.call=label;
+      if (!label && button.dataset.call) delete button.dataset.call;
+      button.classList.toggle('available',!!game.practice && !label && mate.motion.offer>.54 &&
+        game.players.every(q=>q.team!=='defense' || Math.hypot(mate.x-q.x,mate.y-q.y)>2.58));
+      const [left,top]=labelSpace(x,y,w,safeTop+(label ? 16 : 0),safeBottom,avoid);
+      avoid.push([left,top,102,game.play ? 61 : 46,1e8]);
+      button.style.transform = 'translate(-50%, -50%) translate('+left+'px,'+top+'px)';
+      showText(button.lastElementChild,(x<22 ? '‹ ' : '')+name+(x>w-22 ? ' ›' : ''));
+      if (button.dataset.target!==String(id)) {
+        button.dataset.target=id;
+        button.setAttribute('aria-label','Pass to '+name);
+      }
+    }
+  }
+  // A tap at the rim is a finish. Holding through the tap window turns
+  // the attempt into a timed jumper and brings the meter into view.
+  meter.hidden = !gathering || game.released || close;
+  if (!meter.hidden) {
+    const [x,y] = locate(p,1.44);
+    meter.style.left = clamp(x+Math.min(96,w*.18),28,w-28)+'px';
+    meter.style.top = clamp(y,h*.31,h*.68)+'px';
+    zone.style.bottom = game.sweet[0]*100+'%';
+    zone.style.height = (game.sweet[1]-game.sweet[0])*100+'%';
+    marker.style.bottom = 'calc('+game.meter*100+'% - 2px)';
+  }
+  timing.hidden = !game.timing || !!game.practice;
+  if (game.timing && !game.practice) {
+    showText(timing,game.timing === 'Green' ? 'Perfect release' : game.timing);
+    timing.classList.toggle('on-time',['Green','Layup'].includes(game.timing));
+  }
+}
+
+export function setupPlay(viewer) {
+  const boardTitle = 'Next Read · Read board';
+  const sessions = practiceRuns();
+  const matchup = () => document.querySelector('input[name=trait]:checked').value;
+  const panel = byId('run-panel');
+  const playerButton = byId('open-roster');
+  const updateBoardButton = () => {
+    const resume = sessions.has(matchup());
+    byId('open-run').querySelector('span').textContent = resume ? 'Resume 3×3' : '3×3 practice';
+    byId('open-run').title = resume ? 'Continue your last run with this matchup' : 'Play without a shot clock';
+  };
+  document.querySelectorAll('input[name=trait]').forEach(input => input.addEventListener('change',updateBoardButton));
+  byId('reset').addEventListener('click',updateBoardButton);
+
+  function details(stats) {
+    byId('stats-tab').setAttribute('aria-pressed',String(stats));
+    byId('controls-tab').setAttribute('aria-pressed',String(!stats));
+    byId('run-stats').hidden = !stats;
+    byId('run-controls').hidden = stats;
+  }
+  byId('stats-tab').onclick = () => details(true);
+  byId('controls-tab').onclick = () => details(false);
+
+  let game, pivot, beforePause, frame, last, lastPaint, fallback, returnUrl;
+  let tape, progress, running;
+  let practice = false, opener;
+  const cleanButton = byId('court-only');
+  function courtOnly(on) {
+    arena.classList.toggle('clean',on);
+    cleanButton.setAttribute('aria-pressed',String(on));
+    cleanButton.firstChild.textContent = on ? 'Show HUD ' : 'Hide HUD ';
+    if (active()) arena.focus({preventScroll:true});
+  }
+  const playback = byId('playback'), scrub = byId('scrub'), freeze = byId('freeze');
+  let high = reducedMotion.matches, held = null, joystick = null;
+  let moveX = 0, moveY = 0;
+  const keys = new Set();
+  const active = () => arena.open && menu.hidden && playback.hidden && byId('roster').hidden;
+  const state = () => arena.dataset.state;
+  const setState = s => {
+    arena.dataset.state = s;
+    playback.hidden = s!=='replay';
+    if (s==='paused') byId('view-buttons').prepend(playerButton);
+    else if (s==='ready' || s==='over') byId('ready-tools').prepend(playerButton);
+    for (const el of [byId('run-score'), byId('pass-options'), arena.querySelector('.game-tools'), shot, cross, stick, calls]) {
+      el.inert = s==='over' || s==='paused';
+    }
+  };
+
+  function render(dt) {
+    const w=world.clientWidth, h=world.clientHeight;
+    if (!w || !h) return;
+    const lens = follow(game,pivot,dt,w/h,high);
+    lens.clean = arena.classList.contains('clean');
+    const ratio = Math.min(2,Math.sqrt(1760000/(w*h)));
+    const live3D = viewer.render(lens,game,Math.round(w*ratio),Math.round(h*ratio));
+    let locate;
+    if (live3D) {
+      if (fallback) fallback.hidden = true;
+      locate = (p,z) => project(lens,p,z,w,h);
+      if (!lens.clean && w>940) drawMap(byId('radar'),game);
+    } else {
+      if (!fallback) {
+        fallback = document.createElement('canvas');
+        fallback.style.background = '#0c2036';
+        fallback.setAttribute('aria-label','Overhead court');
+        world.append(fallback);
+      }
+      fallback.hidden = false;
+      const width=Math.round(w*ratio),height=Math.round(h*ratio);
+      if (fallback.width!==width) fallback.width=width;
+      if (fallback.height!==height) fallback.height=height;
+      locate = drawMap(fallback,game,{width:w,height:h});
+    }
+    const surface = live3D ? '3d' : 'map';
+    if (arena.dataset.court!==surface) arena.dataset.court = surface;
+    byId('radar').hidden = !live3D;
+    byId('game-camera').hidden = !live3D;
+    byId('open-roster').hidden = !live3D;
+    updateHud(game,locate,w,h,state()==='ready');
+  }
+
+  function review(now) {
+    if (!arena.open || state()!=='replay') return;
+    const w=world.clientWidth, h=world.clientHeight;
+    if (running) progress = Math.min(1,progress+Math.max(0,now-last)/2000/tape.duration);
+    last = Math.max(last,now);
+    scrub.value = progress;
+    const pose = tape.at(progress);
+    const ratio = Math.min(2,Math.sqrt(1760000/(w*h)));
+    const lens = cameraView(courtside(pose,progress,w/h),w/h);
+    if (!viewer.render(lens,pose,Math.round(w*ratio),Math.round(h*ratio))) return finishReview();
+    if (progress>=1) running = false;
+    freeze.textContent = running ? 'Pause' : progress===1 ? 'Again' : 'Play';
+    if (running) frame = requestAnimationFrame(review);
+  }
+  function finishReview() {
+    cancelAnimationFrame(frame);
+    setState('over');
+    render(0);
+    showMenu(true);
+  }
+  byId('watch').onclick = () => {
+    setState('replay');
+    menu.hidden = true;
+    progress = 0;
+    running = true;
+    freeze.focus({preventScroll:true});
+    last = performance.now();
+    review(last);
+  };
+  freeze.onclick = () => {
+    cancelAnimationFrame(frame);
+    if (progress===1) progress = 0;
+    running = !running;
+    last = performance.now();
+    review(last);
+  };
+  scrub.oninput = () => {
+    cancelAnimationFrame(frame);
+    running = false;
+    progress = Number(scrub.value);
+    review(performance.now());
+  };
+  byId('end-watch').onclick = finishReview;
+
+  function clearInput() {
+    if (game?.shootOnCatch) shoot(game,false);
+    keys.clear();
+    moveX = moveY = 0;
+    joystick = held = null;
+    stick.firstElementChild.style.transform = '';
+  }
+  function showMenu(done) {
+    beforePause = state();
+    setState(done ? 'over' : 'paused');
+    clearInput();
+    audio.stop();
+    cancelAnimationFrame(frame);
+    menu.hidden = false;
+    menu.scrollTop = 0;
+    panel.hidden = !practice;
+    if (practice) {
+      showChart(panel,game);
+      details(game.practice.shots>0);
+    }
+    byId('resume').hidden = done;
+    byId('photo-mode').hidden = !practice || done || !viewer.available();
+    byId('watch').hidden = !done || byId('game-camera').hidden || !tape?.duration;
+    byId('replay').textContent = done ? 'Play again' : 'Restart';
+    byId('play-summary').textContent = practice ? 'Sunset Park · 3×3 practice' : done ?
+      (startScore[0]+game.points)+' – '+startScore[1]+'  ·  '+game.passes+' '+(game.passes===1?'pass':'passes') :
+      'Sunset Park · '+clockText(game.clock)+'s left';
+    byId('play-result').textContent = done ? game.result : 'Paused';
+    byId('play-detail').textContent = practice ?
+      (arena.classList.contains('clean') ? 'The shot meter stays on. Press H or tap the court to restore the controls.' :
+        'Play as long as you like. Visit the read board or try the challenge and come back to this run.') :
+      done ? game.detail : 'Hold Shoot and release in the green zone. Tap near the rim for a layup.';
+    byId(done ? 'replay' : 'resume').focus({preventScroll:true});
+  }
+  const down = (a,b) => Number(keys.has(a) || keys.has(b));
+  function advance(now) {
+    const elapsed = Math.max(0,(now-last)/1000);
+    // On waking from device sleep skip the inactive wall time. A practice
+    // player should never have to wait for minutes of missed steps.
+    const dt = practice ? Math.min(elapsed,.25) : elapsed;
+    last = Math.max(last,now);
+    if (state()==='ready') {
+      if (!reducedMotion.matches) warmup(game,dt);
+      return;
+    }
+    if (state()!=='playing') return;
+    step(game,{
+      x:moveX+down('KeyD','ArrowRight')-down('KeyA','ArrowLeft'),
+      y:moveY+down('KeyW','ArrowUp')-down('KeyS','ArrowDown'),
+      sprint:keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(moveX,moveY)>.93,
+    },dt,tape?.record);
+    audio.update(game);
+  }
+  function loop(now) {
+    if (!active()) return;
+    advance(now);
+    if (now-lastPaint>=(state()==='ready'?31:12) || game.phase==='over') {
+      render(Math.max(0,(now-lastPaint)/1000));
+      lastPaint = now;
+    }
+    if (game.phase==='over') showMenu(true);
+    else frame = requestAnimationFrame(loop);
+  }
+  function run(s) {
+    cancelAnimationFrame(frame);
+    setState(s);
+    menu.hidden = true;
+    last = lastPaint = performance.now();
+    arena.focus({preventScroll:true});
+    render(0);
+    frame = requestAnimationFrame(loop);
+  }
+  function reset(inspect = false, saved = null) {
+    clearInput();
+    audio.stop();
+    // Unlimited sessions never retain a growing replay history.
+    tape = practice ? null : recordPossession();
+    game = saved?.game ?? createGame(matchup(),{practice});
+    arena.dataset.mode = practice ? '3x3' : 'play';
+    arena.setAttribute('aria-label',practice ? '3×3 practice' : 'Play possession');
+    score.hidden = practice;
+    byId('run-score').hidden = !practice;
+    const label = practice ? '6.4s challenge' : sessions.has(matchup()) ? 'Resume 3×3' : '3×3 practice';
+    byId('quick-run').querySelector('span').textContent = label;
+    byId('change-run').textContent = label;
+    const {x,y} = getPlayer(game);
+    pivot = saved?.pivot ?? {x,y,shot:0};
+    if (saved) {
+      high = saved.high;
+      cameraLabel();
+      courtOnly(saved.clean);
+      if (game.phase==='gather') shoot(game,false);
+      audio.unlock();
+      return run('playing');
+    }
+    if (inspect && viewer.available()) {
+      setState('ready');
+      menu.hidden=true;
+      byId('open-roster').hidden=false;
+      showRoster();
+    } else run('ready');
+  }
+  function begin() {
+    audio.unlock();
+    advance(performance.now());
+    if (state()==='ready') {
+      tape?.record(game);
+      setState('playing');
+      audio.update(game);
+    }
+  }
+  function pause() {
+    if (state()==='paused') {
+      audio.unlock();
+      if (game.phase==='gather') shoot(game,false);
+      run(beforePause);
+    } else if (active()) {
+      // A pause can arrive between two paints. Freeze the court and HUD
+      // at the same instant, including a catch or a score on this step.
+      const now=performance.now();
+      advance(now);
+      render(Math.max(0,(now-lastPaint)/1000));
+      showMenu(game.phase==='over');
+    }
+  }
+  let rosterReturn;
+  function rosterUrl(visible) {
+    const url=route();
+    if (visible) url.searchParams.set('view','players');
+    else url.searchParams.delete('view');
+    navigate(url);
+  }
+  const roster = setupRoster({viewer,onExit() {
+    if (!arena.open) return;
+    if (state()==='roster') rosterUrl(false);
+    if (rosterReturn==='ready') return run('ready');
+    setState('paused');
+    if (rosterReturn==='playing') pause();
+    else {
+      render(0);
+      menu.hidden=false;
+      byId('resume').focus({preventScroll:true});
+    }
+  }});
+  function showRoster(photo=false) {
+    if ((photo && !practice) || byId('open-roster').hidden || !viewer.available()) return;
+    const livePhoto=photo && state()==='playing';
+    if (state()==='playing') pause();
+    if (!['ready','paused'].includes(state())) return;
+    rosterReturn=livePhoto ? 'playing' : state();
+    cancelAnimationFrame(frame);
+    setState(photo ? 'photo' : 'roster');
+    menu.hidden=true;
+    if (!photo) rosterUrl(true);
+    roster.open(game,photo);
+  }
+  byId('open-roster').onclick=()=>showRoster();
+  byId('photo-mode').onclick=()=>showRoster(true);
+  function dish(index) {
+    if (!active() || game.phase!=='live') return;
+    const target = Number(dishes[index].dataset.target);
+    begin();
+    pass(game,target);
+  }
+  function call(kind) {
+    if (!active() || !practice || game.phase!=='live') return;
+    begin();
+    callPlay(game,kind);
+  }
+  function crossOver() {
+    if (!active() || game.phase!=='live') return;
+    begin();
+    crossover(game);
+  }
+  function wind(source) {
+    if (!active() || held!==null) return;
+    begin();
+    if (shoot(game,true) || game.phase==='gather') held = source;
+  }
+  function release(source) {
+    if (!active() || held!==source) return;
+    advance(performance.now());
+    shoot(game,false);
+    held = null;
+  }
+
+  function keepPractice() {
+    if (!practice || !game) return;
+    if (state()==='playing' || (state()==='paused' && beforePause==='playing')) {
+      clearInput();
+      sessions.keep(game,pivot,high,arena.classList.contains('clean'));
+    }
+  }
+
+  function startRun(free, inspect = false) {
+    keepPractice();
+    practice = free;
+    document.title = practice ? 'Next Read · 3×3 practice' : 'Next Read · 6.4s challenge';
+    cleanButton.hidden = !practice;
+    courtOnly(false);
+    const url = new URL(returnUrl);
+    url.searchParams.set('mode',practice ? '3x3' : 'play');
+    navigate(url);
+    reset(inspect, practice ? sessions.take(matchup()) : null);
+  }
+  async function enter(free) {
+    if (arena.open) return;
+    // The native close event is queued. A fast return can arrive first.
+    if (game) restoreBoard();
+    // A board link can launch play before the background download has
+    // finished. Offer the same path to the overhead court on a slow link.
+    byId('opening').hidden = false;
+    await viewer.initialized;
+    if (arena.open) return;
+    returnUrl = route();
+    const inspect = returnUrl.searchParams.get('view')==='players';
+    if (inspect) returnUrl.searchParams.delete('view');
+    if (initialMode(returnUrl)!=='practice') returnUrl.searchParams.set('mode','compare');
+    opener = byId(free ? 'open-run' : 'launch');
+    arena.showModal();
+    viewer.enter();
+    startRun(free,inspect);
+    byId('opening').hidden = true;
+  }
+  function restoreBoard() {
+    if (!game || arena.open) return;
+    cancelAnimationFrame(frame);
+    roster.exit();
+    keepPractice();
+    clearInput();
+    game = null;
+    updateBoardButton();
+    audio.stop();
+    viewer.leave();
+    document.title=boardTitle;
+    navigate(returnUrl);
+    opener.focus({preventScroll:true});
+  }
+  arena.addEventListener('close',restoreBoard);
+  arena.addEventListener('cancel',e => {
+    if (active()) { e.preventDefault(); pause(); }
+    else if (state()==='replay') { e.preventDefault(); finishReview(); }
+    else if (state()==='roster' || state()==='photo') { e.preventDefault(); roster.exit(); }
+  });
+  byId('launch').onclick = () => enter(false);
+  byId('open-run').onclick = () => enter(true);
+  byId('quick-run').onclick = byId('change-run').onclick = () => startRun(!practice);
+  for (const id of ['leave-game','back-to-board','quick-board']) byId(id).onclick = () => arena.close();
+  byId('pause-game').onclick = byId('resume').onclick = pause;
+  byId('run-score').onclick = () => {
+    if (!active() || !practice) return;
+    pause();
+    details(true);
+  };
+  cleanButton.onclick = () => {
+    courtOnly(!arena.classList.contains('clean'));
+    pause();
+  };
+  arena.addEventListener('pointerdown',() => {
+    if (active() && arena.classList.contains('clean')) courtOnly(false);
+  });
+  byId('replay').onclick = () => reset();
+  const camera = byId('game-camera');
+  function cameraLabel() {
+    camera.ariaLabel = high ? 'Follow camera' : 'High camera';
+    camera.title = camera.ariaLabel+' (C)';
+  }
+  cameraLabel();
+  camera.onclick = () => {
+    high = !high;
+    cameraLabel();
+    render(0);
+  };
+  byId('sound').onclick = () => {
+    const muted = byId('sound').classList.toggle('muted');
+    byId('sound').ariaLabel = byId('sound').title = muted ? 'Enable sound' : 'Mute sound';
+    audio.mute(muted);
+    if (!muted) audio.unlock();
+  };
+  dishes.forEach((button,i) => {
+    // The outlet can move underneath a fingertip before pointerup. Resolve
+    // the pass on contact and still support keyboard and accessibility clicks.
+    button.onpointerdown = e => {
+      if (e.button!==0) return;
+      e.preventDefault();
+      dish(i);
+    };
+    button.onclick = e => { if (!e.detail) dish(i); };
+  });
+  cross.onclick = crossOver;
+  screenCall.onclick = () => call('screen');
+  cutCall.onclick = () => call('cut');
+  // Mouse/touch actions must leave Space available for the next shot.
+  arena.addEventListener('click', e => {
+    if (active() && e.detail && e.target.closest('button')) arena.focus({preventScroll:true});
+  });
+
+  const movement = ['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'];
+  window.addEventListener('keydown',e => {
+    if (!arena.open || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (state()==='roster' || state()==='photo') return roster.key(e);
+    if (e.code==='KeyF' && !e.repeat) return showRoster(true);
+    if (e.code==='KeyV' && !e.repeat) return showRoster();
+    if (e.code==='Space' && e.target!==shot && e.target.matches('button:focus-visible')) return;
+    if (e.code==='KeyR' && !e.repeat) return reset();
+    if (state()==='replay') {
+      if (!e.repeat && e.code==='KeyP') freeze.click();
+      return;
+    }
+    if (e.code==='KeyP' && !e.repeat) return pause();
+    if (!active()) return;
+    if (practice && e.code==='KeyH' && !e.repeat) {
+      return courtOnly(!arena.classList.contains('clean'));
+    }
+    if (e.target===shot && e.code==='Enter') {
+      e.preventDefault();
+      if (!e.repeat) wind('enter');
+      return;
+    }
+    if (movement.includes(e.code) || e.code==='Space') e.preventDefault();
+    if (e.repeat) return;
+    if (e.code==='KeyC') byId('game-camera').click();
+    if (e.code==='KeyX') crossOver();
+    if (e.code==='KeyZ') call('screen');
+    if (e.code==='KeyB') call('cut');
+    if (e.code==='KeyQ' || e.code==='KeyE') dish(e.code==='KeyQ'?0:1);
+    if (e.code==='Space') wind('space');
+    if (movement.includes(e.code)) begin();
+    keys.add(e.code);
+  });
+  window.addEventListener('keyup',e => {
+    if (!active()) return;
+    if (e.code==='Space') release('space');
+    if (e.code==='Enter') release('enter');
+    if (keys.has(e.code)) advance(performance.now());
+    keys.delete(e.code);
+  });
+  function loseFocus() {
+    if (!active() || state()!=='playing') return;
+    if (!practice) return pause();
+    // Losing a key-up event must not keep the player running or bring up a menu.
+    if (held!==null) release(held);
+    clearInput();
+  }
+  window.addEventListener('blur',loseFocus);
+  document.addEventListener('visibilitychange',() => {
+    if (document.hidden) loseFocus();
+    if (practice && active()) last = lastPaint = performance.now();
+  });
+  shot.onpointerdown = e => {
+    if (e.button!==0) return;
+    e.preventDefault();
+    shot.setPointerCapture(e.pointerId);
+    wind(e.pointerId);
+  };
+  shot.onlostpointercapture = e => release(e.pointerId);
+  shot.onpointerup = e => release(e.pointerId);
+  const drag = e => {
+    if (joystick!==e.pointerId) return;
+    const box = stick.getBoundingClientRect();
+    const x=e.clientX-box.x-box.width/2, y=e.clientY-box.y-box.height/2;
+    const r=box.width*.34, d=Math.max(r,Math.hypot(x,y));
+    moveX=x/d;
+    moveY=-y/d;
+    stick.firstElementChild.style.transform = 'translate('+r*moveX+'px,'+(-r*moveY)+'px)';
+    if (Math.hypot(moveX,moveY)>.1 && state()==='ready') begin();
+  };
+  stick.onpointerdown = e => {
+    if (!active() || joystick!==null) return;
+    joystick=e.pointerId;
+    stick.setPointerCapture(joystick);
+    drag(e);
+  };
+  stick.onpointermove = drag;
+  stick.onlostpointercapture = e => {
+    if (e.pointerId!==joystick) return;
+    joystick=null;
+    moveX=moveY=0;
+    stick.firstElementChild.style.transform = '';
+  };
+  const mode = initialMode();
+  if (mode==='play' || mode==='3x3') enter(mode==='3x3');
+  else document.title = boardTitle;
+}

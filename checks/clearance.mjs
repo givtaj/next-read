@@ -1,0 +1,502 @@
+// Optional close-up regression. Apply the shipped vertex weights in Node so
+// the check can see the surface of a finger, sleeve or shoe between joints.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { animate, expression } from '../public/animation.mjs';
+import { createGame, step, warmup, crossover, pass, shoot, callPlay } from '../public/game.mjs';
+import { radius } from '../public/ball.mjs';
+import { stance } from '../public/motion.mjs';
+import { finishingTake } from '../art/finishing.mjs';
+import { footworkTake } from '../art/footwork.mjs';
+import { defenseTake } from '../art/defense.mjs';
+import { teamworkTake } from '../art/teamwork.mjs';
+
+const read=name=>readFileSync(new URL('../public/'+name,import.meta.url));
+const rig=JSON.parse(read('rig.json'));
+const mesh=gunzipSync(read('sunset.bin.gz'));
+const count=mesh.readUInt32LE(4);
+const start=mesh.byteOffset+16;
+const bind=new Float32Array(mesh.buffer,start,count*9);
+const attributes=new Uint8Array(mesh.buffer,start,count*36);
+const morph=new Int8Array(mesh.buffer,start,count*36);
+const indices=new Uint32Array(mesh.buffer,start+36*count,mesh.readUInt32LE(8));
+
+// Split triangles into smaller groups only where two players get close.
+// At each frame both boxes come from the actual deformed vertices.
+// Disjoint triangle bounds prove the two meshes cannot intersect.
+const positions=new Float32Array(count*3);
+function surface(faces) {
+  const vertices=new Set();
+  for (const i of faces) {
+    vertices.add(indices[i]);
+    vertices.add(indices[i+1]);
+    vertices.add(indices[i+2]);
+  }
+  return {faces,vertices:Uint32Array.from(vertices)};
+}
+
+function bounds(node) {
+  if (node.frame===frame) return node;
+  let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity;
+  for (const i of node.vertices) {
+    const u=positions[i*3],v=positions[i*3+1],w=positions[i*3+2];
+    x=Math.min(u,x); y=Math.min(v,y); z=Math.min(w,z);
+    X=Math.max(u,X); Y=Math.max(v,Y); Z=Math.max(w,Z);
+  }
+  return Object.assign(node,{x,y,z,X,Y,Z,frame});
+}
+
+function halves(node) {
+  if (node.halves) return node.halves;
+  const {faces}=node;
+  let axis=0;
+  if (node.Y-node.y>node.X-node.x) axis=1;
+  if (node.Z-node.z>Math.max(node.X-node.x,node.Y-node.y)) axis=2;
+  const center=i=>positions[3*indices[i]+axis]+positions[3*indices[i+1]+axis]+positions[3*indices[i+2]+axis];
+  faces.sort((a,b)=>center(a)-center(b));
+  const mid=faces.length>>1;
+  node.halves=[surface(faces.slice(0,mid)),surface(faces.slice(mid))];
+  return node.halves;
+}
+
+// Within one player, nearby triangles on curved surfaces often have
+// overlapping boxes. Use the separating axes of the two faces and of
+// each pair of edges before reporting a hand inside a jersey or shorts.
+const point=i=>Array.from(positions.subarray(3*indices[i],3*indices[i]+3));
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const edges=t=>t.map((v,i)=>v.map((x,k)=>x-t[(i+1)%3][k]));
+function intersects(i,j) {
+  const x=[point(i),point(i+1),point(i+2)],y=[point(j),point(j+1),point(j+2)];
+  const a=edges(x),b=edges(y);
+  const separates=axis=>{
+    const project=p=>p[0]*axis[0]+p[1]*axis[1]+p[2]*axis[2];
+    const u=x.map(project),v=y.map(project);
+    return Math.max(...u)<Math.min(...v) || Math.max(...v)<Math.min(...u);
+  };
+  if (separates(cross(a[0],a[1])) || separates(cross(b[0],b[1]))) return false;
+  for (const u of a) for (const v of b) if (separates(cross(u,v))) return false;
+  return true;
+}
+
+function overlap(left,right,self=false) {
+  const a=bounds(left),b=bounds(right);
+  const pad=self ? 0 : .002;
+  if (a.x>b.X+pad || b.x>a.X+pad || a.y>b.Y+pad || b.y>a.Y+pad ||
+      a.z>b.Z+pad || b.z>a.Z+pad) return false;
+  if (a.faces.length<b.faces.length) return overlap(b,a,self);
+  if (a.faces.length===1) {
+    const pair=[a.faces[0],b.faces[0]];
+    return !self || intersects(...pair) ? pair : false;
+  }
+  const [first,second]=halves(a);
+  return overlap(first,b,self) || overlap(second,b,self);
+}
+
+// Group triangles by the dominant joint of their vertices. Check
+// non-adjacent parts only, excluding seams like the wrist and hand.
+function sections(id,base,faces) {
+  const parts={};
+  const names={};
+  for (const [key,index] of Object.entries(rig.players[id])) {
+    if (!Number.isInteger(index)) continue;
+    const side=key.at(-1);
+    names[index]=/^(forearm|twist)/.test(key) ? 'forearm'+side :
+      /^(thigh|calf)/.test(key) ? 'leg'+side :
+      /^(arm|shoe)/.test(key) ? key :
+      /^(clavicle|body|pelvis)/.test(key) ? 'torso' :
+      /^(head|neck)/.test(key) ? 'head' : 'hand'+side;
+  }
+  const label=i=>names[base+attributes[indices[i]*36+20]];
+  for (const i of faces) {
+    const a=label(i),b=label(i+1),c=label(i+2);
+    const group=a===c || a===b ? a : b;
+    (parts[group] ??= []).push(i);
+  }
+  return Object.fromEntries(Object.entries(parts).map(([name,group])=>[name,surface(group)]));
+}
+
+function checkLimbs(id) {
+  const {parts}=surfaces.get(id);
+  const test=(a,b)=>assert.ok(!overlap(parts[a],parts[b],true),
+    `frame ${frame}, #${id} intersects ${a} with ${b}`);
+  for (const side of ['L','R']) {
+    const other=side==='L' ? 'R' : 'L';
+    for (const arm of ['forearm'+side,'hand'+side]) {
+      for (const part of ['torso','head','legL','legR','arm'+other,'forearm'+other]) test(arm,part);
+    }
+    test('shoe'+side,'leg'+other);
+  }
+  test('handL','handR');
+  test('shoeL','shoeR');
+}
+
+const surfaces=new Map();
+for (const {player,base,first,count} of rig.draws) {
+  if (!player) continue;
+  const root=surface(Array.from({length:count/3},(_,i)=>first+3*i));
+  surfaces.set(player,{base,...root,parts:sections(player,base,root.faces)});
+}
+assert.equal(surfaces.size,6);
+
+function measure(p,g,palette) {
+  const {base,vertices}=surfaces.get(p.id);
+  const face=expression(p,g.time);
+  let nearest=Infinity,at=-1;
+  for (const index of vertices) {
+    const i=36*index,j=9*index;
+    const weight=face[morph[i+35]===1 ? 0 : 1]/8000;
+    const u=bind[j]+morph[i+32]*weight;
+    const v=bind[j+1]+morph[i+33]*weight;
+    const w=bind[j+2]+morph[i+34]*weight;
+    let x=0,y=0,z=0;
+    for (let k=0;k<4;k++) {
+      const b=16*(base+attributes[i+20+k]);
+      const a=attributes[i+24+k]/255;
+      if (!a) continue;
+      x+=a*(u*palette[b]+v*palette[b+4]+w*palette[b+8]+palette[b+12]);
+      y+=a*(u*palette[b+1]+v*palette[b+5]+w*palette[b+9]+palette[b+13]);
+      z+=a*(u*palette[b+2]+v*palette[b+6]+w*palette[b+10]+palette[b+14]);
+    }
+    positions[3*index]=x;
+    positions[3*index+1]=y;
+    positions[3*index+2]=z;
+    const d=(x-g.ball.x)**2+(y-g.ball.y)**2+(z-g.ball.z)**2;
+    if (d<nearest) {
+      nearest=d;
+      at=base+attributes[i+20];
+    }
+    if (z<2.635) continue;
+    const radial=Math.hypot(x,y+1.66);
+    assert.ok(Math.hypot(radial-.233,z-3.05)>.018,'hand inside rim');
+    if (z<3.04) assert.ok(radial>.14+.09*Math.max(0,(z-2.807)/.237),'hand inside net');
+    if (z>2.842 && Math.abs(x)<.96) assert.ok(y< -1.302 || y> -1.109,'hand inside board');
+  }
+  return {gap:Math.sqrt(nearest)-radius,bone:at};
+}
+
+let frame=0,deepest=0,playerPairs=0;
+const shooters=new Set(),handlers=new Set();
+const releases=[];
+function inspect(g) {
+  const palette=animate(rig,g);
+  if (g.practice) {
+    assert.equal(g.clock,null);
+    assert.notEqual(g.phase,'over');
+  } else assert.ok(g.clock>=0);
+  handlers.add(g.owner);
+  const release=g.phase==='shot' && !g.flight.loading && g.flight.elapsed===0;
+  for (const p of g.players) {
+    const {gap,bone}=measure(p,g,palette);
+    checkLimbs(p.id);
+    deepest=Math.min(deepest,gap);
+    // A millimetre allows a little compression of the fingertips.
+    assert.ok(gap>=-.001,`frame ${frame}, #${p.id} ${p.action}, ball gap ${gap}`);
+    if (release && p.id===g.owner) {
+      const key=Object.keys(rig.players[p.id]).find(k=>rig.players[p.id][k]===bone);
+      assert.equal(p.action,g.layup ? 'layup' : 'shoot');
+      assert.ok(gap<.009,`release out of reach, frame ${frame}`);
+      assert.match(key,/^(hand|thumb|index|middle|ring|pinky)/);
+      assert.ok(key.endsWith(p.finishHand>0 ? 'R' : 'L'));
+      shooters.add(p.id);
+      releases.push([p.id,p.finishHand,key,+gap.toFixed(5)]);
+    }
+  }
+  for (const [i,p] of g.players.entries()) {
+    assert.ok(bounds(surfaces.get(p.id)).z>=0,`frame ${frame}, #${p.id} below court`);
+    for (const q of g.players.slice(i+1)) {
+      const pair=overlap(surfaces.get(p.id),surfaces.get(q.id));
+      assert.ok(!pair,`frame ${frame}, #${p.id} and #${q.id} have overlapping triangle bounds ${pair}`);
+      playerPairs++;
+    }
+  }
+  frame++;
+}
+for (const {game} of finishingTake()) inspect(game);
+assert.deepEqual([...handlers],[7,11,22]);
+assert.deepEqual(shooters,handlers);
+assert.deepEqual(releases.map(([,side])=>side),[1,-1,1]);
+
+for (const {game} of defenseTake()) inspect(game);
+assert.deepEqual(releases.slice(3).map(([id,side])=>[id,side]),[[7,-1],[11,1]]);
+
+// Timed crossover into a pull-up and a straight drive off a quick tap.
+// Keep checking the ball and the two rebounders through the final frame.
+for (const tap of [false,true]) {
+  const g=createGame();
+  const gather=tap ? 73 : 104;
+  for (let i=0;i<580 && g.phase!=='over';i++) {
+    if (!tap && i===40) crossover(g);
+    if (i===gather) shoot(g,true);
+    if (i===gather+(tap ? 9 : 60)) {
+      shoot(g,false);
+      if (!tap) inspect(g);
+    }
+    const input=i>=gather ? {} : tap ? {y:1,sprint:true} : i<40 ? {y:1} : {x:-1};
+    step(g,input);
+    inspect(g);
+  }
+  assert.equal(g.phase,'over');
+}
+
+assert.deepEqual(releases.slice(5).map(([id,side])=>[id,side]),[[7,1],[7,1]]);
+
+// Two late caroms that put the shooter's hands beside a defender's
+// lowering arm. On both misses the shooter reaches the loose ball first.
+for (const right of [false,true]) {
+  const g=createGame(),start=right ? 172 : 84;
+  for (let i=0;i<600 && g.phase!=='over';i++) {
+    if (i===10) crossover(g);
+    if (i===start) shoot(g,true);
+    if (i===start+(right ? 26 : 9)) shoot(g,false);
+    const input=i>=10 && i<44 ? {x:right ? 1 : -1,y:.3,sprint:true} :
+      {x:right ? .352 : 0,y:1,sprint:right};
+    step(g,input);
+    inspect(g);
+  }
+  assert.equal(g.phase,'over');
+  assert.equal(g.points,0);
+  assert.equal(g.board.id,g.owner);
+  assert.ok(g.board.held);
+}
+
+for (const {game} of footworkTake()) inspect(game);
+
+// Trapped near the left baseline, Lin sends a pass to the opposite
+// wing as Vale brakes from a full sprint. Check the first shoulder
+// in the passing lane as well as the catch on the other side.
+{
+  const g=createGame('strong',{practice:true});
+  const [cole,lin,ellis,,,vale]=g.players;
+  g.owner=lin.id;
+  cole.action='idle';
+  Object.assign(lin,{action:'dribble',x:-7,y:-.48,vx:-2.73,vy:6.06,angle:-.45});
+  Object.assign(ellis,{x:6.8,y:-3.16,angle:-1.38});
+  Object.assign(vale,{x:-5.2,y:-1.18,vx:-2.49,vy:4.77,angle:-1.2});
+  Object.assign(g.ball,{x:-6.91,y:.24,z:.83});
+  for (const p of g.players) p.motion=stance(p,g);
+  vale.motion.heading=-.47;
+  pass(g,ellis.id);
+  for (let i=0;i<200 && g.phase==='pass';i++) {
+    step(g);
+    inspect(g);
+  }
+  assert.equal(g.owner,ellis.id);
+}
+
+// Run the baseline shoulder to shoulder from the right wing. As Ellis
+// switches hands, Bell needs to bring his fingertips above the guard arm.
+{
+  const g=createGame('strong',{practice:true});
+  pass(g,22);
+  for (let i=0;i<200 && g.phase==='pass';i++) step(g);
+  assert.equal(g.owner,22);
+  const ellis=g.players.find(p=>p.id===22);
+  for (let i=0;i<160;i++) {
+    if (i===23) crossover(g);
+    const wide=.771*Math.max(0,1-(i-58)/66);
+    step(g,{x:.22+wide-ellis.x,y:-1.894-ellis.y,sprint:true});
+    inspect(g);
+  }
+  assert.equal(g.crosses,1);
+}
+
+// Short changes of direction at the rim. Repeat the same sequences that
+// put a helping defender's fingers next to a shoulder or a teammate's hand.
+function* cuts(id,seed) {
+  let state=seed;
+  const random=()=>((state=(Math.imul(state,1664525)+1013904223)>>>0)/2**32);
+  const g=createGame('strong',{practice:true});
+  if (id!==7) pass(g,id);
+  for (let i=0;i<200 && g.phase==='pass';i++) step(g);
+  assert.equal(g.owner,id);
+  const p=g.players.find(q=>q.id===id);
+  let move,next=0,turn=42;
+  for (let i=0;i<500;i++) {
+    if (i===turn) {
+      crossover(g);
+      turn+=Math.floor(43+110*random());
+    }
+    if (i===next) {
+      const angle=Math.atan2(-p.x,-2.16-p.y)+(random()-.5)*(i>110 ? 4.7 : 1.35);
+      move={x:Math.sin(angle),y:Math.cos(angle),sprint:random()>.25};
+      next+=Math.floor(14+58*random());
+    }
+    step(g,move);
+    yield g;
+  }
+}
+
+for (const index of [613,260,236,2081,1727,1990,1700,1805,3343,3452,3387,3393,3405,9641,9795,11138]) {
+  const id=[7,11,22][index%3];
+  for (const game of cuts(id,index*176237+4376)) inspect(game);
+}
+
+// A keyboard sequence at game speed. Integer frame lengths split the
+// last physics step at a different point in each stride. Check those
+// partial steps too, including a catch immediately followed by a shot.
+function playAtCadence(milliseconds) {
+  const g=createGame('strong',{practice:true});
+  const session=g.practice;
+  let frameIndex=0;
+  function play(frames,input={}) {
+    for (let j=0;j<frames;j++) {
+      const dt=milliseconds[frameIndex++%milliseconds.length]/1000;
+      step(g,input,dt,inspect);
+    }
+  }
+  function catchBall(id) {
+    for (let k=0;k<350 && g.phase!=='live';k++) play(1);
+    assert.equal(g.phase,'live');
+    assert.equal(g.owner,id);
+    assert.equal(g.practice,session);
+  }
+  function attempt(hold) {
+    const shooter=g.owner;
+    assert.ok(shoot(g,true));
+    play(hold);
+    assert.ok(shoot(g,false));
+    catchBall(shooter);
+  }
+
+  warmup(g,.35);
+  play(15,{x:1,y:1});
+  assert.ok(crossover(g));
+  play(22,{x:-1,y:1,sprint:true});
+  play(20,{y:1,sprint:true});
+  for (let i=0;i<110 && g.range>1.65;i++) play(1,{x:i<28 ? 1 : 0,y:1,sprint:true});
+  assert.ok(g.range<=1.65);
+  attempt(5);
+
+  play(12);
+  play(58,{y:-1,sprint:true});
+  play(27);
+  play(45,{y:1,sprint:true});
+  assert.ok(pass(g,11));
+  catchBall(11);
+  play(7);
+  attempt(30);
+
+  play(12);
+  play(12,{x:1,y:-1});
+  assert.ok(crossover(g));
+  play(32,{x:1,y:1,sprint:true});
+  for (let i=0;i<82 && g.range>1.65;i++) play(1,{x:1,sprint:true});
+  assert.ok(g.range<=1.65);
+  attempt(6);
+  play(22);
+  assert.deepEqual(session,{shots:3,made:3});
+  assert.equal(g.crosses,2);
+  assert.equal(g.passes,1);
+}
+
+for (const times of [[17,17,16],[16,16,16,16,16,20],[1000/60]]) playAtCadence(times);
+
+// Screens, cuts and a corner three on the uninterrupted practice clock.
+for (const {game} of teamworkTake()) inspect(game);
+
+// Stress two tight situations with the same analog inputs as live play.
+// The first pass interrupts a change of hands on a low bounce. On the
+// second play a defender collects the ball right beside the shooter.
+for (const cross of [true,false]) {
+  const g=createGame('strong',{practice:true});
+  const play=(steps,x=0,y=0)=>step(g,{x,y,sprint:true},steps/120,inspect);
+  warmup(g,cross ? .65471 : .06338);
+  if (cross) {
+    crossover(g);
+    play(93,.76548,-.56129);
+    assert.ok(callPlay(g,'screen'));
+    play(126);
+    play(10,.96107,.80858);
+    play(119,.19143,.99877);
+    crossover(g);
+    play(13,.19143,.99877);
+  } else {
+    play(6);
+    assert.ok(callPlay(g,'screen'));
+    play(268);
+    play(60,.95202,-.57856);
+    play(79,-.08574,.99598);
+  }
+  assert.ok(pass(g,22));
+  assert.ok(shoot(g,true));
+  for (let k=0;k<210 && g.phase==='pass';k++) play(1);
+  assert.equal(g.phase,'gather');
+  assert.equal(g.owner,22);
+  play(cross ? 15 : 9);
+  assert.ok(shoot(g,false));
+  for (let k=0;k<650 && g.phase!=='live';k++) play(1);
+  assert.equal(g.phase,'live');
+  assert.equal(g.practice.shots,1);
+}
+
+// Abort a pick mid-approach and throw to Ellis. As he attacks the
+// lane, Lin pivots from a sprint to a drift on the far side.
+{
+  const g=createGame('strong',{practice:true});
+  const run=(steps,x,y)=>step(g,{x,y,sprint:true},steps/120,inspect);
+  warmup(g,.565921);
+  run(68,.203722,-1.017711);
+  assert.ok(callPlay(g,'screen'));
+  step(g,{},150/120,inspect);
+  run(36,1.00181,.467943);
+  run(1,.141723,.999993);
+  assert.ok(crossover(g));
+  run(61,.141723,.999993);
+  assert.ok(pass(g,22));
+  for (let k=0;k<210 && g.phase==='pass';k++) step(g,{},1/120,inspect);
+  assert.equal(g.owner,22);
+  const ellis=g.players[2];
+  for (let i=0;i<96;i++) run(1,.259841-ellis.x,-1.84-ellis.y);
+  assert.equal(g.players[1].route.role,'drift');
+}
+
+for (const role of ['slip','pop','backdoor']) {
+  const g=createGame('strong',{practice:true});
+  if (role==='pop') {
+    crossover(g);
+    step(g,{},53/120,inspect);
+  }
+  if (role==='backdoor') {
+    step(g,{x:1,y:1,sprint:true},1.24,inspect);
+  } else {
+    assert.ok(callPlay(g,'screen'));
+    step(g,{},.71,inspect);
+    if (role==='slip') assert.ok(callPlay(g,'cut'));
+    else step(g,{},3.48,inspect);
+  }
+  assert.equal(g.play.role,role);
+  const target=g.play.id;
+  assert.ok(pass(g,target));
+  for (let k=0;k<210 && g.phase==='pass';k++) step(g,{},1/120,inspect);
+  assert.equal(g.owner,target);
+  step(g,{},.28,inspect);
+}
+
+// Turn the corner on the other shoulder. The guard has to squeeze
+// past the higher of the screener's two folded forearms.
+{
+  const g=createGame('strong',{practice:true});
+  const [,,ellis,wynn]=g.players;
+  step(g,{x:1,sprint:true},1,inspect);
+  step(g,{},.42,inspect);
+  if (g.play) callPlay(g,'screen');
+  assert.ok(callPlay(g,'screen'));
+  assert.equal(g.play.id,22);
+  assert.equal(g.play.side,-1);
+  for (let i=0;i<380 && !g.play?.set;i++) step(g,{},1/120,inspect);
+  assert.ok(g.play?.set);
+  step(g,{},.21,inspect);
+  let tight=0;
+  function cross(g) {
+    if (ellis.route.planted && Math.hypot(wynn.x-ellis.x,wynn.y-ellis.y)<1.06 &&
+        ellis.motion.rightArm>.95) tight++;
+    inspect(g);
+  }
+  step(g,{x:-1,y:-.32,sprint:true},.5,cross);
+  step(g,{x:-.55,y:1,sprint:true},.74,cross);
+  assert.ok(tight>14);
+  assert.equal(g.play.role,'roll');
+}
+
+console.log('PASS', {frames:frame,playerPairs,deepest,releases});
